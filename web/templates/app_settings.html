@@ -831,7 +831,7 @@ jobs:
     {{if ne $app.Type "go"}}
     <label>How to serve
       <select name="serve_mode" x-model="serve">
-        <option value="serve" {{if ne $form.ServeMode "command"}}selected{{end}}>Serve files — Caddy serves a folder directly (no process)</option>
+        <option value="serve" {{if ne $form.ServeMode "command"}}selected{{end}}>Serve files — the web server serves a folder directly (no process)</option>
         <option value="command" {{if eq $form.ServeMode "command"}}selected{{end}}>Run a command — system Node dev/build server</option>
       </select>
     </label>
