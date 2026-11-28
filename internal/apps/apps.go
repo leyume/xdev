@@ -169,6 +169,12 @@ type CreateOpts struct {
 	// Proxy-only: don't verify an https Upstream's certificate.
 	UpstreamInsecure bool
 
+	// Any type: request paths on the app's domains that go to another app
+	// ("/api/*, /adm*"), and which app. Both blank sends none. The same as the
+	// settings page's "Send paths to another app".
+	ForwardPaths string
+	ForwardTo    int64
+
 	// Compose-only: the docker-compose.yml / compose.yml the user supplied
 	// (pasted or uploaded). Blank means "scaffold the starter compose file".
 	ComposeFile string
@@ -295,6 +301,10 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 		Status:    store.AppStopped,
 		Domain:    domain,
 		Runtime:   appEngine,
+	}
+	// Paths sent to another app: checked before anything is laid out on disk.
+	if app.ForwardPaths, app.ForwardTo, err = s.validForward(app, opts.ForwardPaths, opts.ForwardTo); err != nil {
+		return store.App{}, err
 	}
 	// Recorded only for laravel, so a non-laravel row never carries a server it
 	// does not have. Stored resolved rather than raw: the settings page and the

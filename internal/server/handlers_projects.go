@@ -172,6 +172,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		"PublicHost":     reach.Host(),
 		"NeedsHosts":     needsHosts,
 		"HostsMsg":       r.URL.Query().Get("hosts_msg"),
+		"ForwardApps":    s.forwardApps(store.App{}), // every app with a port: a new one has no id to leave out
 	})
 }
 
@@ -431,6 +432,7 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	forwardTo, _ := strconv.ParseInt(r.FormValue("forward_to"), 10, 64)
 	opts := apps.CreateOpts{
 		Name:             r.FormValue("name"),
 		Type:             r.FormValue("type"),
@@ -446,6 +448,8 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request) {
 		StartCmd:         r.FormValue("start_cmd"),
 		Upstream:         r.FormValue("upstream"),
 		UpstreamInsecure: r.FormValue("upstream_insecure") == "1",
+		ForwardPaths:     strings.TrimSpace(r.FormValue("forward_paths")),
+		ForwardTo:        forwardTo,
 		ComposeFile:      composeFile,
 		ExtraDomains:     extraDomains(r),
 		AdminerDomain:    r.FormValue("adminer_domain"),
