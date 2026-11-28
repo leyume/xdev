@@ -653,6 +653,23 @@
           <div><span class="muted small">Domain</span><div x-text="primaryDomain()"></div></div>
         </div>
 
+        {{if .ForwardApps}}
+        <!-- Paths on this app's domains answered by another app (the settings page has the same). -->
+        <div class="row2">
+          <label>Send paths to another app <span class="muted">(optional)</span>
+            <input type="text" name="forward_paths" spellcheck="false" placeholder="/api/*, /adm*">
+          </label>
+          <label>To
+            <select name="forward_to">
+              <option value="0">No app</option>
+              {{range .ForwardApps}}<option value="{{.ID}}">{{.Name}}{{if .Domain}} · {{.Domain}}{{end}}</option>{{end}}
+            </select>
+          </label>
+        </div>
+        <p class="muted small" style="margin-top:-6px">Paths on this app's domains answered by another app, like a site's
+          <code>/api/*, /adm*</code> by the app that publishes it. A trailing <code>*</code> takes everything under it.</p>
+        {{end}}
+
         <!-- Import: start this app from a backup archive instead of a fresh scaffold. -->
         <template x-if="type!=='proxy'">
           <label>Import <span class="muted">(optional — a <code>.tar.gz</code> backup to start this app from)</span>

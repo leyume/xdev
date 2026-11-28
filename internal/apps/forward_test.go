@@ -71,3 +71,32 @@ func TestForwardPaths(t *testing.T) {
 		t.Errorf("still routed: %+v", routes)
 	}
 }
+
+// TestCreateWithForwardPaths: the add-app form takes the same paths, checked
+// before anything is made, and the new app is routed with them at once.
+func TestCreateWithForwardPaths(t *testing.T) {
+	svc, st, proj := editFixture(t)
+	cms, err := st.CreateApp(store.App{ProjectID: proj.ID, Name: "cms", Slug: "cms", Type: store.TypeStatic,
+		ServeMode: store.ServeCommand, Port: 20031, Domain: "cms.demo.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(proj.ID, CreateOpts{Name: "bad", Type: store.TypeStatic, Domain: "bad.demo.test", ForwardPaths: "/*", ForwardTo: cms.ID}); err == nil {
+		t.Error("the whole site as a path should have been refused")
+	}
+	if apps, _ := st.ListAppsByProject(proj.ID); len(apps) != 1 {
+		t.Errorf("a refused create left %d apps", len(apps))
+	}
+
+	site, err := svc.Create(proj.ID, CreateOpts{Name: "site", Type: store.TypeStatic, Domain: "site.demo.test", ForwardPaths: "/api/*,/adm*", ForwardTo: cms.ID})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if site.ForwardPaths != "/api/*, /adm*" || site.ForwardTo != cms.ID {
+		t.Errorf("saved %q → %d", site.ForwardPaths, site.ForwardTo)
+	}
+	routes, _ := st.ForwardRoutes()
+	if len(routes) != 1 || routes[0].Host != "site.demo.test" || routes[0].Port != 20031 {
+		t.Errorf("routes = %+v", routes)
+	}
+}

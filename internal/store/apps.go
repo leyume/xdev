@@ -162,13 +162,15 @@ func (s *Store) CreateApp(a App) (App, error) {
 		`INSERT INTO apps (project_id, name, slug, type, runtime, status, subdomain,
 		                   cpu_limit, mem_limit, port, compose_path,
 		                   serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode,
-		                   source_dir, git_url, git_ref, git_subdir, laravel_server, upstream_insecure, position)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		                   source_dir, git_url, git_ref, git_subdir, laravel_server, upstream_insecure,
+		                   forward_paths, forward_to, position)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		         (SELECT COALESCE(MAX(position), 0) + 1 FROM apps WHERE project_id = ?))`,
 		a.ProjectID, a.Name, a.Slug, a.Type, a.Runtime, statusOr(a.Status),
 		a.Domain, a.CPULimit, a.MemLimit, a.Port, a.ComposePath,
 		a.ServeMode, a.RootDir, a.BuildCmd, a.StartCmd, a.Upstream, a.DBMode, a.WPMode,
-		a.SourceDir, a.GitURL, a.GitRef, a.GitSubdir, a.LaravelServer, a.UpstreamInsecure, a.ProjectID,
+		a.SourceDir, a.GitURL, a.GitRef, a.GitSubdir, a.LaravelServer, a.UpstreamInsecure,
+		a.ForwardPaths, a.ForwardTo, a.ProjectID,
 	)
 	if err != nil {
 		return App{}, err
