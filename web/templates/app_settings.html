@@ -763,6 +763,22 @@ jobs:
       <code>"${PORT_2}:8000"</code> for the second, and so on. Removing a domain frees its port; a new
       one gets its number when you save, and the file has to publish that slot before it will.</p>
     {{end}}
+
+    {{if .ForwardApps}}
+    <h3 style="margin-top:22px">Send paths to another app</h3>
+    <p class="muted small" style="margin-top:-4px">Some paths on these domains can be answered by another app: a site
+      served as files whose forms and admin belong to the app that publishes it, like <code>/api/*, /adm*</code>.
+      A trailing <code>*</code> takes everything under it. Clear the paths to send none.</p>
+    <label>Paths <span class="muted">(comma-separated)</span>
+      <input type="text" name="forward_paths" value="{{$form.ForwardPaths}}" spellcheck="false" placeholder="/api/*, /adm*">
+    </label>
+    <label>To
+      <select name="forward_to">
+        <option value="0">No app</option>
+        {{range .ForwardApps}}<option value="{{.ID}}"{{if eq .ID $form.ForwardTo}} selected{{end}}>{{.Name}}{{if .Domain}} · {{.Domain}}{{end}}</option>{{end}}
+      </select>
+    </label>
+    {{end}}
   </section>
 
   {{with .DB}}

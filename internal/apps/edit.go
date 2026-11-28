@@ -45,6 +45,11 @@ type EditOpts struct {
 	Upstream         string
 	UpstreamInsecure bool // don't verify an https Upstream's certificate
 
+	// Any app with a domain: request paths on it that go to another app
+	// ("/api/*, /adm*"), and which app. Both blank sends none.
+	ForwardPaths string
+	ForwardTo    int64
+
 	// Any app with a compose file: its new contents. Blank leaves the file
 	// alone — the form only sends it when the app has one to edit.
 	ComposeFile string
@@ -130,6 +135,9 @@ func (s *Service) Update(id int64, opts EditOpts) (store.App, error) {
 		if err := s.editHostApp(&updated, opts); err != nil {
 			return app, err
 		}
+	}
+	if updated.ForwardPaths, updated.ForwardTo, err = s.validForward(app, opts.ForwardPaths, opts.ForwardTo); err != nil {
+		return app, err
 	}
 
 	// ---- apply ----

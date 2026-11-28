@@ -88,6 +88,15 @@ func (r *Reconciler) Sync() error {
 	// first matching route, so an app's own (host-wide) route has to come after
 	// or it would swallow /_xdev/ too.
 	routes := r.endpointRoutes()
+	// Paths an app sends to another app (a site's /api/* and /adm* to the CMS
+	// behind it) are path-scoped too, so they also go ahead of the host routes.
+	forwards, err := r.store.ForwardRoutes()
+	if err != nil {
+		return err
+	}
+	for _, f := range forwards {
+		routes = append(routes, proxy.Route{Host: f.Host, Paths: f.Paths, Upstream: fmt.Sprintf("127.0.0.1:%d", f.Port)})
+	}
 	hostnames := make([]string, 0, len(infos))
 	for _, in := range infos {
 		route := proxy.Route{Host: in.Host, Internal: in.Local}

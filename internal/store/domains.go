@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"unicode"
 )
 
 // Settings keys for the shared WordPress host (PLANx §C1), written by the apps
@@ -108,6 +110,48 @@ func (s *Store) AppHostnames(appID int64) ([]string, error) {
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// ForwardRoute is a path-scoped route: these Paths on Host go to the app
+// listening on Port, ahead of Host's own route.
+type ForwardRoute struct {
+	Host  string
+	Paths []string
+	Port  int
+}
+
+// ForwardRoutes lists each hostname of every app that sends paths to another app
+// (forward_paths, forward_to), with the port of the app answering them. Only
+// while that app has a port: one that has none yet (never started) gets no
+// route, and the paths fall through to the site's own route meanwhile.
+func (s *Store) ForwardRoutes() ([]ForwardRoute, error) {
+	rows, err := s.db.Query(`
+		SELECT d.hostname, a.forward_paths, t.port
+		FROM apps a
+		JOIN domains d ON d.app_id = a.id AND d.port = 0
+		JOIN apps t ON t.id = a.forward_to
+		WHERE a.forward_to > 0 AND a.forward_paths != '' AND t.port > 0
+		ORDER BY d.hostname`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ForwardRoute
+	for rows.Next() {
+		var r ForwardRoute
+		var paths string
+		if err := rows.Scan(&r.Host, &paths, &r.Port); err != nil {
+			return nil, err
+		}
+		r.Paths = SplitPaths(paths)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SplitPaths reads a forward_paths value: paths separated by commas or spaces.
+func SplitPaths(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 }
 
 // ReplaceAppDomains rewrites every hostname an app answers on in one
