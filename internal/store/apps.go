@@ -109,6 +109,13 @@ type App struct {
 	// origin with only a self-signed one. Proxy apps only; off by default.
 	UpstreamInsecure bool
 
+	// ForwardPaths are request paths on this app's domains that go to the app
+	// ForwardTo instead ("/api/*, /adm*"; a trailing * is a prefix), so a site
+	// served as files can have a shared app answer its dynamic parts. Off while
+	// ForwardTo is 0 (migration 0019).
+	ForwardPaths string
+	ForwardTo    int64
+
 	DBMode    string // "shared" = uses xdev-db; "" = dedicated / n/a (migration 0008)
 	WPMode    string // "shared" = served by wp-host; "" = own container / n/a (migration 0009)
 	CreatedAt string
@@ -186,6 +193,25 @@ func (s *Store) AppSlugExists(projectID int64, slug string) bool {
 // shows them: the hand-arranged position first, falling back to id so the list
 // is still deterministic when positions tie (two apps created before migration
 // 0016 backfilled them, or a reorder that raced).
+// AppsWithPorts lists the apps listening on a host port, in project and list
+// order: the ones another app's paths can be sent to.
+func (s *Store) AppsWithPorts() ([]App, error) {
+	rows, err := s.db.Query(appSelect + ` WHERE port > 0 ORDER BY project_id, position, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []App
+	for rows.Next() {
+		a, err := scanAppRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListAppsByProject(projectID int64) ([]App, error) {
 	rows, err := s.db.Query(appSelect+` WHERE project_id = ? ORDER BY position ASC, id ASC`, projectID)
 	if err != nil {
@@ -217,11 +243,11 @@ func (s *Store) UpdateApp(a App) error {
 		`UPDATE apps SET name = ?, subdomain = ?, cpu_limit = ?, mem_limit = ?, port = ?,
 		                 serve_mode = ?, root_dir = ?, build_cmd = ?, start_cmd = ?, upstream = ?,
 		                 upstream_insecure = ?, source_dir = ?, git_url = ?, git_ref = ?, git_subdir = ?,
-		                 updated_at = datetime('now')
+		                 forward_paths = ?, forward_to = ?, updated_at = datetime('now')
 		 WHERE id = ?`,
 		a.Name, a.Domain, a.CPULimit, a.MemLimit, a.Port,
 		a.ServeMode, a.RootDir, a.BuildCmd, a.StartCmd, a.Upstream, a.UpstreamInsecure, a.SourceDir,
-		a.GitURL, a.GitRef, a.GitSubdir, a.ID,
+		a.GitURL, a.GitRef, a.GitSubdir, a.ForwardPaths, a.ForwardTo, a.ID,
 	)
 	return err
 }
@@ -379,7 +405,7 @@ const appSelect = `SELECT id, project_id, name, slug, type, runtime, status, sub
 	serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode, source_dir,
 	git_url, git_ref, git_subdir, deployed_sha, deployed_at,
 	hook_id, hook_secret, push_token_hash, push_token_hint, skip_db_dump,
-	laravel_server, upstream_insecure, position, created_at, updated_at FROM apps`
+	laravel_server, upstream_insecure, forward_paths, forward_to, position, created_at, updated_at FROM apps`
 
 func (s *Store) scanApp(row *sql.Row) (App, error) {
 	var a App
@@ -388,7 +414,7 @@ func (s *Store) scanApp(row *sql.Row) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.Position, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -402,7 +428,7 @@ func scanAppRows(rows *sql.Rows) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.Position, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 

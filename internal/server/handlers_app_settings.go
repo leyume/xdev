@@ -34,6 +34,8 @@ type appSettingsForm struct {
 	ServiceDomain string
 	ExtraDomains  []string
 	Compose       string
+	ForwardPaths  string // request paths on the app's domains that go to ForwardTo
+	ForwardTo     int64
 }
 
 // handleAppSettingsForm shows the settings page.
@@ -71,6 +73,8 @@ func (s *Server) handleAppSettingsSave(w http.ResponseWriter, r *http.Request) {
 		ServiceDomain:    form.ServiceDomain,
 		ExtraDomains:     form.ExtraDomains,
 		ComposeFile:      form.Compose,
+		ForwardPaths:     form.ForwardPaths,
+		ForwardTo:        form.ForwardTo,
 	})
 	if err != nil {
 		s.renderAppSettings(w, r, app, proj, form, err.Error())
@@ -152,6 +156,7 @@ func (s *Server) renderAppSettingsWith(w http.ResponseWriter, r *http.Request, a
 		"AdminerOn":        len(svc) > 0,
 		"CanToggleRail":    apps.CanToggleRail(app),
 		"Webmail":          s.apps.WebmailState(app),
+		"ForwardApps":      s.forwardApps(app),
 		"Tab":              r.URL.Query().Get("tab"),
 		"Error":            errMsg,
 		"Cleared":          clearedCount(r),
@@ -202,6 +207,9 @@ func (s *Server) settingsFormFor(app store.App) appSettingsForm {
 		StartCmd:  app.StartCmd,
 		Upstream:  app.Upstream,
 		Insecure:  app.UpstreamInsecure,
+
+		ForwardPaths: app.ForwardPaths,
+		ForwardTo:    app.ForwardTo,
 	}
 	if svc, err := s.store.AppServiceDomains(app.ID); err == nil && len(svc) > 0 {
 		if app.IsCompose() {
@@ -223,6 +231,7 @@ func (s *Server) settingsFormFor(app store.App) appSettingsForm {
 // slot, so the apps service rejects the blank by number instead of silently
 // renumbering the domains after it.
 func settingsFormFrom(r *http.Request) appSettingsForm {
+	forwardTo, _ := strconv.ParseInt(r.FormValue("forward_to"), 10, 64)
 	return appSettingsForm{
 		Name:          strings.TrimSpace(r.FormValue("name")),
 		Domain:        strings.TrimSpace(r.FormValue("domain")),
@@ -239,6 +248,8 @@ func settingsFormFrom(r *http.Request) appSettingsForm {
 		ServiceDomain: strings.TrimSpace(r.FormValue("service_domain")),
 		ExtraDomains:  extraDomains(r),
 		Compose:       r.FormValue("compose_yaml"),
+		ForwardPaths:  strings.TrimSpace(r.FormValue("forward_paths")),
+		ForwardTo:     forwardTo,
 	}
 }
 
@@ -348,4 +359,17 @@ func (s *Server) appOps(app store.App) *appOps {
 	}
 	o.Backups, _ = s.apps.ListBackups(app.ID, s.backupsRoot())
 	return o
+}
+
+// forwardApps are the apps this one's paths can be sent to: every other app
+// that listens on a port.
+func (s *Server) forwardApps(app store.App) []store.App {
+	all, _ := s.store.AppsWithPorts()
+	out := make([]store.App, 0, len(all))
+	for _, a := range all {
+		if a.ID != app.ID {
+			out = append(out, a)
+		}
+	}
+	return out
 }
