@@ -40,6 +40,9 @@ type EditOpts struct {
 	// deploys from. A blank URL disconnects it: the files stay exactly as they
 	// are, the app just stops being deployable.
 	Git GitOpts
+	// KeepOnlyBuild: a git app serving a folder keeps only that folder (plus
+	// .git and .env) after each build. Ignored for any other app.
+	KeepOnlyBuild bool
 
 	// Proxy apps.
 	Upstream         string
@@ -308,6 +311,10 @@ func (s *Service) editHostApp(app *store.App, opts EditOpts) error {
 	app.RootDir = strings.Trim(strings.TrimSpace(opts.RootDir), "/")
 	app.BuildCmd = strings.TrimSpace(opts.BuildCmd)
 	app.StartCmd = strings.TrimSpace(opts.StartCmd)
+	// Stored only where it can apply, so the flag never lingers on an app that
+	// would delete its files for some other reason later.
+	app.KeepOnlyBuild = opts.KeepOnlyBuild && app.Type == store.TypeStatic && gitURL != "" &&
+		mode == store.ServeStatic && app.RootDir != ""
 	if mode != store.ServeCommand {
 		return nil
 	}

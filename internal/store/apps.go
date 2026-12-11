@@ -122,6 +122,11 @@ type App struct {
 	// origin with only a self-signed one. Proxy apps only; off by default.
 	UpstreamInsecure bool
 
+	// KeepOnlyBuild deletes everything in a git app's checkout but .git, .env
+	// and its served folder (RootDir) after each build (migration 0021). Only
+	// meaningful for a git app that serves files from a RootDir.
+	KeepOnlyBuild bool
+
 	// ForwardPaths are request paths on this app's domains that go to the app
 	// ForwardTo instead ("/api/*, /adm*"; a trailing * is a prefix), so a site
 	// served as files can have a shared app answer its dynamic parts. Off while
@@ -129,7 +134,7 @@ type App struct {
 	ForwardPaths string
 	ForwardTo    int64
 
-	DBMode    string // "shared" = uses xdev-db; "" = dedicated / n/a (migration 0008)
+	DBMode string // "shared" = uses xdev-db; "" = dedicated / n/a (migration 0008)
 	// DBName is the shared database the app uses when it is another app's
 	// (migration 0020); "" = its own. See SharedDB in the apps package.
 	DBName    string
@@ -267,11 +272,11 @@ func (s *Store) UpdateApp(a App) error {
 		`UPDATE apps SET name = ?, subdomain = ?, cpu_limit = ?, mem_limit = ?, port = ?,
 		                 serve_mode = ?, root_dir = ?, build_cmd = ?, start_cmd = ?, upstream = ?,
 		                 upstream_insecure = ?, source_dir = ?, git_url = ?, git_ref = ?, git_subdir = ?,
-		                 forward_paths = ?, forward_to = ?, updated_at = datetime('now')
+		                 forward_paths = ?, forward_to = ?, keep_only_build = ?, updated_at = datetime('now')
 		 WHERE id = ?`,
 		a.Name, a.Domain, a.CPULimit, a.MemLimit, a.Port,
 		a.ServeMode, a.RootDir, a.BuildCmd, a.StartCmd, a.Upstream, a.UpstreamInsecure, a.SourceDir,
-		a.GitURL, a.GitRef, a.GitSubdir, a.ForwardPaths, a.ForwardTo, a.ID,
+		a.GitURL, a.GitRef, a.GitSubdir, a.ForwardPaths, a.ForwardTo, a.KeepOnlyBuild, a.ID,
 	)
 	return err
 }
@@ -457,7 +462,7 @@ const appSelect = `SELECT id, project_id, name, slug, type, runtime, status, sub
 	serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode, source_dir,
 	git_url, git_ref, git_subdir, deployed_sha, deployed_at,
 	hook_id, hook_secret, push_token_hash, push_token_hint, skip_db_dump,
-	laravel_server, upstream_insecure, forward_paths, forward_to, position, db_name, created_at, updated_at FROM apps`
+	laravel_server, upstream_insecure, forward_paths, forward_to, position, db_name, keep_only_build, created_at, updated_at FROM apps`
 
 func (s *Store) scanApp(row *sql.Row) (App, error) {
 	var a App
@@ -466,7 +471,7 @@ func (s *Store) scanApp(row *sql.Row) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -480,7 +485,7 @@ func scanAppRows(rows *sql.Rows) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 

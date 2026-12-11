@@ -27,6 +27,7 @@ type appSettingsForm struct {
 	GitURL        string
 	GitRef        string
 	GitSubdir     string
+	KeepOnlyBuild bool // keep_only_build: delete all but the served folder after a build
 	BuildCmd      string
 	StartCmd      string
 	Upstream      string
@@ -66,6 +67,7 @@ func (s *Server) handleAppSettingsSave(w http.ResponseWriter, r *http.Request) {
 		// out here once meant KeyID was silently dropped, so an app re-pointed
 		// at a private repository could never be given a key.
 		Git:              gitOptsFrom(r),
+		KeepOnlyBuild:    form.KeepOnlyBuild,
 		BuildCmd:         form.BuildCmd,
 		StartCmd:         form.StartCmd,
 		Upstream:         form.Upstream,
@@ -211,8 +213,9 @@ func (s *Server) settingsFormFor(app store.App) appSettingsForm {
 		Upstream:  app.Upstream,
 		Insecure:  app.UpstreamInsecure,
 
-		ForwardPaths: app.ForwardPaths,
-		ForwardTo:    app.ForwardTo,
+		ForwardPaths:  app.ForwardPaths,
+		ForwardTo:     app.ForwardTo,
+		KeepOnlyBuild: app.KeepOnlyBuild,
 	}
 	if svc, err := s.store.AppServiceDomains(app.ID); err == nil && len(svc) > 0 {
 		if app.IsCompose() {
@@ -244,6 +247,7 @@ func settingsFormFrom(r *http.Request) appSettingsForm {
 		GitURL:        strings.TrimSpace(r.FormValue("git_url")),
 		GitRef:        strings.TrimSpace(r.FormValue("git_ref")),
 		GitSubdir:     strings.TrimSpace(r.FormValue("git_subdir")),
+		KeepOnlyBuild: r.FormValue("keep_only_build") == "1",
 		BuildCmd:      r.FormValue("build_cmd"),
 		StartCmd:      r.FormValue("start_cmd"),
 		Upstream:      r.FormValue("upstream"),

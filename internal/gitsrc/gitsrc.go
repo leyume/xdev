@@ -370,3 +370,11 @@ func SubdirOf(root, subdir string) (string, error) {
 	}
 	return filepath.Join(root, filepath.FromSlash(clean)), nil
 }
+
+// Restore puts back every tracked file of the commit checked out in dir,
+// discarding local changes. Untracked files are left alone. It is how an app
+// that keeps only its build output gets its sources back to build again.
+func Restore(ctx context.Context, dir string) error {
+	_, err := run(ctx, "", dir, "reset", "--hard", "HEAD")
+	return err
+}
