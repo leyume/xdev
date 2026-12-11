@@ -291,6 +291,8 @@ migration — add a new one.**
   push_token_hint` and the `deployments` table (deploying from outside the UI).
 - `0020_app_db_name.sql` — add `apps.db_name`: the shared database an app uses
   when it is another app's ('' = its own). See §9.13.
+- `0021_keep_only_build.sql` — add `apps.keep_only_build`: a git app serving a
+  folder deletes all but that folder, `.git` and `.env` after each build. See §9.9.
 
 **Tables** (see `0001_init.sql` for exact columns):
 
@@ -728,6 +730,16 @@ directory, builds it there, and serves the build output; **Deploy** is `fetch` +
   download and the repository's history goes with it. The matcher runs before
   the try_files rewrite — after it, the rewrite would have found the real file
   already — and answers 404 rather than 403, which tells a scanner less.
+- **Keep only the build output** (`apps.keep_only_build`, `keepbuild.go`) is
+  the opt-in exception to "untracked files are kept". After a successful build
+  `pruneToBuild` deletes everything in the checkout but `.git`, `.env` and the
+  `root_dir` chain (`apps/web/dist` keeps only that path). Before any later
+  build the sources come back from git — the deploy's own reset, or
+  `gitsrc.Restore` when Start / Save & restart rebuilds — so the build command
+  must install dependencies, and every build is a cold one. It refuses, deleting
+  nothing, when the output folder is missing, empty or reached through a
+  symlink, and a failed prune is a line in the build log, not a failed deploy.
+  Stored only for a static git app serving a `root_dir` (`editHostApp`).
 - **A deploy runs in the background** (`Service.DeployAsync`, §9.10) and reports
   through the `deployments` table. Only the first clone, at create, is
   synchronous — there is no app to show progress against yet.

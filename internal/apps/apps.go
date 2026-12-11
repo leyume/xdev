@@ -1103,9 +1103,17 @@ func (s *Service) startStatic(app store.App) error {
 	}
 
 	if cmd := strings.TrimSpace(app.BuildCmd); cmd != "" {
+		// A checkout pruned to its build output gets its sources back first.
+		if err := restoreSources(app, dir); err != nil {
+			s.store.SetAppStatus(app.ID, store.AppError)
+			return err
+		}
 		if _, err := s.sup.RunBuild(work, cmd, env); err != nil {
 			s.store.SetAppStatus(app.ID, store.AppError)
 			return err
+		}
+		if msg := pruneAfterBuild(app, dir); msg != "" {
+			log.Printf("app %s: %s", app.Slug, strings.TrimSpace(msg))
 		}
 	}
 

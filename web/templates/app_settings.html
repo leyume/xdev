@@ -868,6 +868,16 @@ jobs:
     <label x-show="serve==='serve'">Folder to serve <span class="muted">(subdir of the app folder — blank = the app folder itself)</span>
       <input type="text" name="root_dir" value="{{$form.RootDir}}" spellcheck="false" placeholder="dist">
     </label>
+    {{if $app.IsGit}}
+    <label class="toggle-row" x-show="serve==='serve'">
+      <span class="switch"><input type="checkbox" name="keep_only_build" value="1"{{if $form.KeepOnlyBuild}} checked{{end}}><span class="slider"></span></span>
+      <span>Keep only the build output
+        <span class="muted">After each build, delete everything but the folder to serve, <code>.git</code> and
+          <code>.env</code> — sources and <code>node_modules</code> included. They come back from git before the
+          next build, so the build command must install dependencies (<code>npm ci &amp;&amp; npm run build</code>).
+          Needs a folder to serve.</span></span>
+    </label>
+    {{end}}
     {{else}}
     <input type="hidden" name="serve_mode" value="command">
     {{end}}

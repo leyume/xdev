@@ -174,6 +174,7 @@ func (s *Service) deployNow(app store.App) (sha string, buildLog string, err err
 			s.store.SetAppStatus(app.ID, store.AppError)
 			return sha, buildLog, err
 		}
+		buildLog += pruneAfterBuild(app, dir)
 	}
 	if app.ServeMode == store.ServeCommand && wasRunning {
 		if err := s.startStatic(app); err != nil {
