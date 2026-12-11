@@ -873,7 +873,7 @@ jobs:
       <span class="switch"><input type="checkbox" name="keep_only_build" value="1"{{if $form.KeepOnlyBuild}} checked{{end}}><span class="slider"></span></span>
       <span>Keep only the build output
         <span class="muted">After each build, delete everything but the folder to serve, <code>.git</code> and
-          <code>.env</code> — sources and <code>node_modules</code> included. They come back from git before the
+          <code>.env</code> files (<code>.env.production</code> too) — sources and <code>node_modules</code> included. They come back from git before the
           next build, so the build command must install dependencies (<code>npm ci &amp;&amp; npm run build</code>).
           Needs a folder to serve.</span></span>
     </label>
