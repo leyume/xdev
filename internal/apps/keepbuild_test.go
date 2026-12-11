@@ -43,12 +43,16 @@ func listTree(t *testing.T, root string) []string {
 
 func TestPruneToBuild(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, ".git/HEAD", ".env", "package.json", "src/main.ts",
-		"node_modules/a/index.js", "dist/index.html", "dist/assets/app.js", ".github/workflows/ci.yml")
+	writeTree(t, dir, ".git/HEAD", ".env", ".env.production", ".env.production.example", ".envrc",
+		"package.json", "src/main.ts", "src/.env.local", "node_modules/a/index.js",
+		"dist/index.html", "dist/assets/app.js", ".github/workflows/ci.yml")
 	if err := pruneToBuild(dir, "dist/"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{".env", ".git/HEAD", "dist/assets/app.js", "dist/index.html"}
+	// Every dotenv file stays: the build reads .env.production, and git ignores
+	// it, so nothing could bring it back (bpm-ui lost its VITE_API this way).
+	want := []string{".env", ".env.production", ".env.production.example", ".git/HEAD",
+		"dist/assets/app.js", "dist/index.html"}
 	if got := listTree(t, dir); !equalStrings(got, want) {
 		t.Fatalf("kept %v, want %v", got, want)
 	}
@@ -56,12 +60,12 @@ func TestPruneToBuild(t *testing.T) {
 
 func TestPruneToBuildMonorepo(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, ".git/HEAD", "README.md", "apps/api/main.go", "apps/web/src/a.ts",
-		"apps/web/dist/index.html", "packages/ui/x.ts")
+	writeTree(t, dir, ".git/HEAD", "README.md", "apps/api/main.go", "apps/api/.env", "apps/web/src/a.ts",
+		"apps/web/.env.production", "apps/web/dist/index.html", "packages/ui/x.ts")
 	if err := pruneToBuild(dir, "apps/web/dist"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{".git/HEAD", "apps/web/dist/index.html"}
+	want := []string{".git/HEAD", "apps/web/.env.production", "apps/web/dist/index.html"}
 	if got := listTree(t, dir); !equalStrings(got, want) {
 		t.Fatalf("kept %v, want %v", got, want)
 	}

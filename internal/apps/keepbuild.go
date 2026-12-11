@@ -3,7 +3,9 @@ package apps
 // Keeping only the build output. A git app that serves a folder (RootDir) can
 // drop everything else in its checkout once a build has produced that folder:
 // the sources, node_modules, the lot. .git stays so the next deploy can fetch,
-// and .env stays because xdev and the build read it. Before any later build the
+// and every dotenv file (.env, .env.production, …) stays: the build reads them,
+// a repository ignores them, so git could never bring one back — Vite would
+// then bake "undefined" into the bundle for each VITE_* it no longer finds. Before any later build the
 // sources come back from git (gitsrc.Restore, or the deploy's own reset), so a
 // pruned app builds exactly like one that was never pruned — only slower, as
 // its dependencies are installed from scratch each time.
@@ -41,8 +43,9 @@ func restoreSources(app store.App, dir string) error {
 	return nil
 }
 
-// pruneToBuild deletes everything in dir except .git, .env and the folder
-// rootDir names (relative to dir; "apps/web/dist" keeps just that chain). It
+// pruneToBuild deletes everything in dir except .git, dotenv files and the
+// folder rootDir names (relative to dir; "apps/web/dist" keeps just that chain,
+// and the dotenv files at each step of it, where a monorepo's build reads them). It
 // refuses when the build left that folder missing or empty, so a build that
 // failed quietly never costs the app its sources and its last output at once.
 func pruneToBuild(dir, rootDir string) error {
@@ -74,7 +77,7 @@ func pruneToBuild(dir, rootDir string) error {
 		var errs []error
 		for _, e := range entries {
 			name := e.Name()
-			if name == keep || (i == 0 && (name == ".git" || name == ".env")) {
+			if name == keep || (i == 0 && name == ".git") || (isDotenv(name) && e.Type().IsRegular()) {
 				continue
 			}
 			if err := os.RemoveAll(filepath.Join(cur, name)); err != nil {
@@ -99,5 +102,11 @@ func pruneAfterBuild(app store.App, dir string) string {
 	if err := pruneToBuild(dir, app.RootDir); err != nil {
 		return "\nxdev: keep only the build output: " + err.Error() + "\n"
 	}
-	return "\nxdev: kept only " + strings.Trim(app.RootDir, "/") + "/ (plus .git and .env)\n"
+	return "\nxdev: kept only " + strings.Trim(app.RootDir, "/") + "/ (plus .git and .env files)\n"
+}
+
+// isDotenv reports whether name is a dotenv file: .env or .env.<anything>
+// (.env.production, .env.local, .env.production.example).
+func isDotenv(name string) bool {
+	return name == ".env" || strings.HasPrefix(name, ".env.")
 }
