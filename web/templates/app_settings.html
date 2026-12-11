@@ -806,11 +806,12 @@ jobs:
         shared server.{{end}}
     </p>
     {{if $.CanSwitchDB}}
-    <form method="post" action="/apps/{{$app.ID}}/database-mode" x-data="{ db: '{{$.DBChoice}}', copy: true }"
-          data-confirm="Switch this app's database? A running app is restarted onto it.">
-      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    {{/* Its controls belong to the db-switch form after the settings form
+         (form="db-switch"): a form can't sit inside another, and a nested one
+         closes the settings form early, leaving its Save button outside it. */}}
+    <div x-data="{ db: '{{$.DBChoice}}', copy: true }">
       <label>Use
-        <select name="db" x-model="db">
+        <select name="db" form="db-switch" x-model="db">
           {{if ne $app.Type "laravel"}}<option value="">No database</option>{{end}}
           <option value="dedicated" {{if $app.IsHostProc}}disabled{{end}}>Its own MariaDB in this app's stack{{if $app.IsHostProc}} (container apps only){{end}}</option>
           <option value="shared">The shared xdev MariaDB — database {{$.Project.Slug}}_{{$app.Slug}}</option>
@@ -819,18 +820,18 @@ jobs:
         </select>
       </label>
       <label x-show="db==='external'">Connection URL <span class="muted">(<code>mysql://user:password@host:3306/database</code>, or <code>postgres://…</code>)</span>
-        <input type="text" name="db_url" spellcheck="false" autocomplete="off" placeholder="mysql://user:password@db.example.com:3306/app">
+        <input type="text" name="db_url" form="db-switch" spellcheck="false" autocomplete="off" placeholder="mysql://user:password@db.example.com:3306/app">
       </label>
       <label class="toggle-row" x-show="db!=='external' && !db.startsWith('app:') && db!==''">
-        <span class="switch"><input type="checkbox" name="copy" value="1" x-model="copy"><span class="slider"></span></span>
+        <span class="switch"><input type="checkbox" name="copy" value="1" form="db-switch" x-model="copy"><span class="slider"></span></span>
         <span>Copy the data across
           <span class="muted">Replaces the target's tables with this app's current ones. Off: the app just
             reconnects to whatever the target already holds.</span></span>
       </label>
-      <button class="primary" type="submit" :disabled="db === '{{$.DBChoice}}'">Switch database</button>
+      <button class="primary" type="submit" form="db-switch" :disabled="db === '{{$.DBChoice}}'">Switch database</button>
       <p class="muted small">Nothing is deleted: the database it leaves keeps running with its data, so switching
         back is always possible. xdev never writes to an external database or to another app's.</p>
-    </form>
+    </div>
     {{else}}
     <p class="muted small">Switching between shared and dedicated isn't a setting — it moves the data, so
       it's a migration: create the app the other way and import a backup.</p>
@@ -930,6 +931,12 @@ jobs:
     <button class="primary" type="submit">Save{{if eq $app.Status "running"}} &amp; restart{{end}}</button>
   </div>
 </form>
+{{if and .DB .CanSwitchDB}}
+<form id="db-switch" method="post" action="/apps/{{$app.ID}}/database-mode"
+      data-confirm="Switch this app's database? A running app is restarted onto it.">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+</form>
+{{end}}
 </div><!-- /form tabs -->
 
 <p class="muted small other-places">Changing this app's <strong>type</strong> isn't possible — create a new app and import a backup into it{{if .Ops}} (the <a href="?tab=backups" @click.prevent="tab='backups'">Backups</a> tab){{end}}.</p>
