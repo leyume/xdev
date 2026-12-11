@@ -137,7 +137,7 @@ func TestSettingsPageShowsTheDatabase(t *testing.T) {
 	svc := []store.ServiceDomain{{Host: "adminer.app.demo.test", Port: 20009}}
 	out := renderSettings(t, laravel, appSettingsForm{Name: "app", Domain: "app.demo.test",
 		ServiceDomain: "adminer.app.demo.test"}, viewData{
-		"ServicePort": 20009, "DB": appDB(laravel, proj, svc)})
+		"ServicePort": 20009, "DB": (&Server{}).appDB(laravel, proj, svc)})
 	for _, want := range []string{"Database", "Shared", "demo_app", "xdev-db:3306",
 		"/database/demo_app", "adminer.app.demo.test", "port 20009", "shared xdev-db server"} {
 		if !strings.Contains(out, want) {
@@ -149,7 +149,7 @@ func TestSettingsPageShowsTheDatabase(t *testing.T) {
 	// link to the shared server's page, and the Adminer following it.
 	laravel.DBMode = ""
 	out = renderSettings(t, laravel, appSettingsForm{Name: "app", Domain: "app.demo.test"},
-		viewData{"ServicePort": 20009, "DB": appDB(laravel, proj, svc)})
+		viewData{"ServicePort": 20009, "DB": (&Server{}).appDB(laravel, proj, svc)})
 	for _, want := range []string{"Dedicated", "laravel", "db:3306", "this app&#39;s own db container"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("laravel/dedicated settings page missing %q", want)
@@ -163,7 +163,7 @@ func TestSettingsPageShowsTheDatabase(t *testing.T) {
 	wp := store.App{ID: 2, Name: "blog", Slug: "blog", Type: "wordpress", Domain: "blog.demo.test",
 		DBMode: store.DBShared, WPMode: store.WPShared}
 	out = renderSettings(t, wp, appSettingsForm{Name: "blog", Domain: "blog.demo.test"},
-		viewData{"DB": appDB(wp, proj, nil)})
+		viewData{"DB": (&Server{}).appDB(wp, proj, nil)})
 	for _, want := range []string{"Shared", "demo_blog", "no database UI bundled"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("wordpress settings page missing %q", want)
@@ -173,7 +173,7 @@ func TestSettingsPageShowsTheDatabase(t *testing.T) {
 	// A type with no database says nothing about one.
 	compose := store.App{ID: 3, Name: "byo", Slug: "byo", Type: store.TypeCompose, Domain: "byo.demo.test"}
 	out = renderSettings(t, compose, appSettingsForm{Name: "byo", Domain: "byo.demo.test"},
-		viewData{"DB": appDB(compose, proj, nil)})
+		viewData{"DB": (&Server{}).appDB(compose, proj, nil)})
 	if strings.Contains(out, "<h3>Database</h3>") {
 		t.Error("a compose app was given a database section")
 	}
@@ -182,7 +182,7 @@ func TestSettingsPageShowsTheDatabase(t *testing.T) {
 // TestAppDB covers the facts behind that section without the HTML.
 func TestAppDB(t *testing.T) {
 	proj := store.Project{Slug: "my-proj"}
-	shared := appDB(store.App{Type: "laravel", Slug: "my-app", DBMode: store.DBShared}, proj, nil)
+	shared := (&Server{}).appDB(store.App{Type: "laravel", Slug: "my-app", DBMode: store.DBShared}, proj, nil)
 	if shared == nil || !shared.Shared {
 		t.Fatalf("laravel/shared = %+v", shared)
 	}
@@ -192,12 +192,12 @@ func TestAppDB(t *testing.T) {
 	}
 
 	// Shared-host WordPress is always on the shared server, whatever db_mode says.
-	wp := appDB(store.App{Type: "wordpress", Slug: "blog", WPMode: store.WPShared}, proj, nil)
+	wp := (&Server{}).appDB(store.App{Type: "wordpress", Slug: "blog", WPMode: store.WPShared}, proj, nil)
 	if wp == nil || !wp.Shared {
 		t.Errorf("shared-host wordpress = %+v", wp)
 	}
 
-	if got := appDB(store.App{Type: store.TypeStatic}, proj, nil); got != nil {
+	if got := (&Server{}).appDB(store.App{Type: store.TypeStatic}, proj, nil); got != nil {
 		t.Errorf("a static app reported a database: %+v", got)
 	}
 }

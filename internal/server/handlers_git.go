@@ -444,3 +444,31 @@ func serverLabel(server string) string {
 	}
 	return "Octane / Swoole"
 }
+
+// handleAppDBMode moves a laravel app between its own MariaDB and the shared
+// server, copying the data across when asked.
+func (s *Server) handleAppDBMode(w http.ResponseWriter, r *http.Request) {
+	app, proj, ok := s.appAndProject(w, r)
+	if !ok {
+		return
+	}
+	target := "/apps/" + strconv.FormatInt(app.ID, 10) + "/settings?tab=database"
+	t := apps.ParseDBChoice(r.FormValue("db"), r.FormValue("db_url"))
+	copyData := r.FormValue("copy") == "1"
+	if err := s.apps.SetAppDB(app.ID, t, copyData); err != nil {
+		// target already has a query (the tab), so not redirectWithError's "?".
+		http.Redirect(w, r, target+"&error="+url.QueryEscape(firstLine(err.Error())), http.StatusSeeOther)
+		return
+	}
+	where := map[string]string{"": "no database", store.DBShared: "the shared xdev MariaDB",
+		store.DBDedicated: "its own MariaDB", store.DBExternal: "an external database"}[t.Mode]
+	if t.From != 0 {
+		where = "another app's database on the shared xdev MariaDB"
+	}
+	note := ""
+	if copyData {
+		note = ", data copied"
+	}
+	s.store.AddEvent(proj.ID, app.ID, "info", "Moved "+app.Name+" to "+where+note)
+	http.Redirect(w, r, target+"&msg="+url.QueryEscape(app.Name+" now uses "+where+note+"."), http.StatusSeeOther)
+}

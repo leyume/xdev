@@ -117,7 +117,7 @@ func (s *Service) envPath(id int64) (string, error) {
 		return filepath.Join(s.appDir(app), ".env"), nil
 	}
 	// mail: _/.env holds the published ports (MAIL_*_PORT) compose substitutes.
-	if app.IsCompose() || app.Type == "mail" {
+	if app.IsCompose() || app.Type == "mail" || app.IsBinaryContainer() {
 		return filepath.Join(s.appDir(app), "_", ".env"), nil
 	}
 	if mounted := filepath.Join(s.appDir(app), "_", "laravel.env"); exists(mounted) {
@@ -136,7 +136,7 @@ func (s *Service) EnvLocation(id int64) string {
 	switch {
 	case app.IsHostProc():
 		return ".env"
-	case app.IsCompose():
+	case app.IsCompose(), app.IsBinaryContainer():
 		return "_/.env"
 	}
 	if exists(filepath.Join(s.appDir(app), "_", "laravel.env")) {

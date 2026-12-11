@@ -158,10 +158,10 @@ func TestAddAppFormOffersAnAppFolder(t *testing.T) {
 		"Catalog":    templates.Catalog(),
 		"MaxDomains": maxComposeDomains,
 	})
-	// One in the static block, one in the go block — both inside x-if templates,
+	// One each in the static, go and binary blocks — all inside x-if templates,
 	// so only the chosen type's field is ever in the DOM to submit.
-	if n := strings.Count(out, `name="source_dir"`); n != 2 {
-		t.Errorf("add-app form has %d app-folder fields, want one for static and one for go", n)
+	if n := strings.Count(out, `name="source_dir"`); n != 3 {
+		t.Errorf("add-app form has %d app-folder fields, want one each for static, go and binary", n)
 	}
 	for _, want := range []string{"/home/li/ui/xyz", "must already exist"} {
 		if !strings.Contains(out, want) {

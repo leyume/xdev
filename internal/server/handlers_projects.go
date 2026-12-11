@@ -433,6 +433,14 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	forwardTo, _ := strconv.ParseInt(r.FormValue("forward_to"), 10, 64)
+	joinApp, _ := strconv.ParseInt(r.FormValue("join_app"), 10, 64)
+	// A binary app's database is one choice ("app:<id>" = another app's
+	// shared one); the other types keep their plain db_mode values.
+	dbMode, dbFrom, dbURL := r.FormValue("db_mode"), int64(0), ""
+	if r.FormValue("type") == store.TypeBinary {
+		t := apps.ParseDBChoice(dbMode, r.FormValue("db_url"))
+		dbMode, dbFrom, dbURL = t.Mode, t.From, t.URL
+	}
 	opts := apps.CreateOpts{
 		Name:             r.FormValue("name"),
 		Type:             r.FormValue("type"),
@@ -454,11 +462,14 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request) {
 		ExtraDomains:     extraDomains(r),
 		AdminerDomain:    r.FormValue("adminer_domain"),
 		NoAdminer:        r.FormValue("adminer") == "0",
-		DBMode:           r.FormValue("db_mode"),
+		DBMode:           dbMode,
+		DBFrom:           dbFrom,
+		DBURL:            dbURL,
 		WPMode:           r.FormValue("wp_mode"),
 		LaravelServer:    r.FormValue("laravel_server"),
 		Archive:          archive,
 		Upload:           code,
+		JoinApp:          joinApp,
 	}
 	target := "/projects/" + proj.Slug
 

@@ -19,14 +19,27 @@ const (
 	TypeProxy   = "proxy"   // a Caddy route to another server — no container/process/port
 	TypeGo      = "go"      // built and run on the host with the system Go toolchain, no container
 	TypeCompose = "compose" // a user-supplied docker-compose.yml / compose.yml, run as-is
+	TypeBinary  = "binary"  // a compiled executable, run on the host (ServeCommand) or in busybox (ServeContainer)
 
 	ServeStatic  = "serve"   // Caddy file-servers RootDir directly (no process)
 	ServeCommand = "command" // xdev supervises StartCmd as a host process on Port
+	// ServeContainer is a binary app run inside a busybox container instead of
+	// on the host: same executable, but it can join a container network (to
+	// reach another app's database) and is isolated from the host.
+	ServeContainer = "container"
 )
 
 // DBShared marks an app whose database lives on the shared xdev-db MariaDB
 // server instead of a per-app db service ("" = dedicated / not applicable).
 const DBShared = "shared"
+
+// DBExternal marks an app connected to a database xdev does not run (a URL the
+// user gave); DBDedicated a binary app with a MariaDB service in its own stack.
+// (A laravel/wordpress app's dedicated mode predates this and stays "".)
+const (
+	DBExternal  = "external"
+	DBDedicated = "dedicated"
+)
 
 // The PHP server a laravel app runs on (migration 0015). LaravelSwoole is the
 // zero value's meaning as well as its name: an app row written before the
@@ -117,14 +130,23 @@ type App struct {
 	ForwardTo    int64
 
 	DBMode    string // "shared" = uses xdev-db; "" = dedicated / n/a (migration 0008)
+	// DBName is the shared database the app uses when it is another app's
+	// (migration 0020); "" = its own. See SharedDB in the apps package.
+	DBName    string
 	WPMode    string // "shared" = served by wp-host; "" = own container / n/a (migration 0009)
 	CreatedAt string
 	UpdatedAt string
 }
 
-// IsHostProc reports whether the app runs on the host (static or go) rather
-// than in a container.
-func (a App) IsHostProc() bool { return a.Type == TypeStatic || a.Type == TypeGo }
+// IsHostProc reports whether the app runs on the host (static, go, or a binary
+// run directly) rather than in a container.
+func (a App) IsHostProc() bool {
+	return a.Type == TypeStatic || a.Type == TypeGo || (a.Type == TypeBinary && a.ServeMode != ServeContainer)
+}
+
+// IsBinaryContainer reports whether the app is a binary run inside a busybox
+// container: a container app whose code is the uploaded executable in app/.
+func (a App) IsBinaryContainer() bool { return a.Type == TypeBinary && a.ServeMode == ServeContainer }
 
 // IsExternalDir reports whether the app's files live in a directory the user
 // pointed it at rather than one xdev created. Such a directory is never
@@ -163,14 +185,14 @@ func (s *Store) CreateApp(a App) (App, error) {
 		                   cpu_limit, mem_limit, port, compose_path,
 		                   serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode,
 		                   source_dir, git_url, git_ref, git_subdir, laravel_server, upstream_insecure,
-		                   forward_paths, forward_to, position)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+		                   forward_paths, forward_to, db_name, position)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		         (SELECT COALESCE(MAX(position), 0) + 1 FROM apps WHERE project_id = ?))`,
 		a.ProjectID, a.Name, a.Slug, a.Type, a.Runtime, statusOr(a.Status),
 		a.Domain, a.CPULimit, a.MemLimit, a.Port, a.ComposePath,
 		a.ServeMode, a.RootDir, a.BuildCmd, a.StartCmd, a.Upstream, a.DBMode, a.WPMode,
 		a.SourceDir, a.GitURL, a.GitRef, a.GitSubdir, a.LaravelServer, a.UpstreamInsecure,
-		a.ForwardPaths, a.ForwardTo, a.ProjectID,
+		a.ForwardPaths, a.ForwardTo, a.DBName, a.ProjectID,
 	)
 	if err != nil {
 		return App{}, err
@@ -252,6 +274,34 @@ func (s *Store) UpdateApp(a App) error {
 		a.GitURL, a.GitRef, a.GitSubdir, a.ForwardPaths, a.ForwardTo, a.ID,
 	)
 	return err
+}
+
+// SetDB records an app moving to another database: its mode, and (shared
+// mode) another app's database it uses ("" = its own). Kept apart from
+// UpdateApp, which by design never touches db_mode: only the database switch,
+// which also moves the data and the stack, may.
+func (s *Store) SetDB(id int64, mode, name string) error {
+	_, err := s.db.Exec(`UPDATE apps SET db_mode = ?, db_name = ?, updated_at = datetime('now') WHERE id = ?`, mode, name, id)
+	return err
+}
+
+// SharedDBGuests returns the apps that use database db on the shared server
+// as guests (db_name), so the owner's delete knows to keep it.
+func (s *Store) SharedDBGuests(db string) ([]App, error) {
+	rows, err := s.db.Query(appSelect+` WHERE db_name = ?`, db)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []App
+	for rows.Next() {
+		a, err := scanAppRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // ErrStaleOrder reports that a submitted app order does not describe the
@@ -375,8 +425,8 @@ func (s *Store) DeleteApp(id int64) error {
 // running when xdev last stopped — their host processes died with xdev and must
 // be respawned on boot (unlike containers, which the engine keeps alive).
 func (s *Store) ResumableStaticApps() ([]App, error) {
-	rows, err := s.db.Query(appSelect+` WHERE type IN (?, ?) AND serve_mode = ? AND status = ?`,
-		TypeStatic, TypeGo, ServeCommand, AppRunning)
+	rows, err := s.db.Query(appSelect+` WHERE type IN (?, ?, ?) AND serve_mode = ? AND status = ?`,
+		TypeStatic, TypeGo, TypeBinary, ServeCommand, AppRunning)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +457,7 @@ const appSelect = `SELECT id, project_id, name, slug, type, runtime, status, sub
 	serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode, source_dir,
 	git_url, git_ref, git_subdir, deployed_sha, deployed_at,
 	hook_id, hook_secret, push_token_hash, push_token_hint, skip_db_dump,
-	laravel_server, upstream_insecure, forward_paths, forward_to, position, created_at, updated_at FROM apps`
+	laravel_server, upstream_insecure, forward_paths, forward_to, position, db_name, created_at, updated_at FROM apps`
 
 func (s *Store) scanApp(row *sql.Row) (App, error) {
 	var a App
@@ -416,7 +466,7 @@ func (s *Store) scanApp(row *sql.Row) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -430,7 +480,7 @@ func scanAppRows(rows *sql.Rows) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 

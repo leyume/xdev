@@ -234,11 +234,44 @@ func (s *Service) dumpSharedDB(ctx context.Context, engine runtime.Engine, app s
 // on the app-delete path, which proceeds regardless.
 func (s *Service) archiveSharedDB(ctx context.Context, engine runtime.Engine, app store.App, projSlug, backupsRoot string) {
 	db := SharedDBName(projSlug, app.Slug)
+	rootPass, _ := s.store.GetSetting(sharedDBRootKey)
+	// A guest has only its own user here; the database is another app's.
+	if app.DBName != "" {
+		if _, err := s.sharedSQL(ctx, engine, rootPass, fmt.Sprintf("DROP USER IF EXISTS '%s'@'%%';", db)); err != nil {
+			log.Printf("drop shared db user %s: %v", db, err)
+		}
+		return
+	}
 	if _, err := s.dumpSharedDB(ctx, engine, app, db, backupsRoot); err != nil {
 		log.Printf("dump shared db %s: %v (leaving database in place)", db, err)
+	} else if guests, _ := s.store.SharedDBGuests(db); len(guests) > 0 {
+		log.Printf("shared db %s: dumped, kept — %s still uses it", db, guests[0].Name)
 	} else if err := s.dropSharedDB(ctx, engine, db); err != nil {
 		log.Printf("drop shared db %s: %v", db, err)
 	}
+}
+
+// ownsSharedDB reports whether deleting the app has something on the shared
+// server to clean up: its database there (in use, or left behind by a switch
+// to another database — kept then so switching back finds it), or its user on
+// another app's.
+func (s *Service) ownsSharedDB(app store.App) bool {
+	if app.DBMode == store.DBShared || app.IsSharedWP() {
+		return true
+	}
+	if !s.CanSwitchDB(app) {
+		return false // never could have had one
+	}
+	proj, err := s.store.ProjectByID(app.ProjectID)
+	rootPass, _ := s.store.GetSetting(sharedDBRootKey)
+	if err != nil || rootPass == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := s.sharedSQL(ctx, s.dedicatedEngine(app), rootPass,
+		fmt.Sprintf("SHOW DATABASES LIKE '%s'", SharedDBName(proj.Slug, app.Slug)))
+	return err == nil && strings.TrimSpace(out) != ""
 }
 
 // dropSharedDB removes the app's database and user from the shared server.

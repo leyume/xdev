@@ -176,7 +176,7 @@ func (s *Service) codeDir(app store.App) string {
 // repository attached to one would be cloned and then never looked at again.
 func canDeployFromGit(appType string) bool {
 	switch appType {
-	case store.TypeStatic, store.TypeGo, "laravel":
+	case store.TypeStatic, store.TypeGo, store.TypeBinary, "laravel":
 		return true
 	}
 	return false
@@ -568,6 +568,10 @@ func (s *Service) dumpBeforeMigrate(ctx context.Context, engine runtime.Engine, 
 	proj, err := s.store.ProjectByID(app.ProjectID)
 	if err != nil {
 		return "", err
+	}
+	// An external database is not xdev's to reach or restore; its owner backs it up.
+	if app.DBMode == store.DBExternal {
+		return "", nil
 	}
 	if app.DBMode == store.DBShared {
 		return s.dumpSharedDB(ctx, engine, app, SharedDBName(proj.Slug, app.Slug), s.backups)

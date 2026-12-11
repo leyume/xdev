@@ -218,6 +218,17 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--accent);
   box-shadow: var(--ring);
 }
+/* Browser autofill paints its own light background, which CSS can't override
+   directly: cover it with an inset shadow in the field's colour, and keep the
+   text ours. The long transition stops Chrome flashing its colour first. */
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus,
+textarea:-webkit-autofill, select:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 1000px var(--panel-2) inset;
+  transition: background-color 600000s 0s, color 600000s 0s;
+}
+input:-webkit-autofill:focus { box-shadow: 0 0 0 1000px var(--panel-2) inset, var(--ring); }
 
 button {
   cursor: pointer;
@@ -828,6 +839,7 @@ body.modal-open { overflow: hidden; }
 /* Per-type tint, so the grid reads as a set of products at a glance. */
 .type-card[data-type="static"] .type-ico { color: #b48cff; }
 .type-card[data-type="go"] .type-ico { color: #00add8; }
+.type-card[data-type="binary"] .type-ico { color: #b7410e; }
 .type-card[data-type="proxy"] .type-ico { color: #8ce8b8; }
 .type-card[data-type="compose"] .type-ico { color: #4aa8ff; }
 .type-card[data-type="wordpress"] .type-ico { color: #7cc3e8; }

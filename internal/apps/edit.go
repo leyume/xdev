@@ -301,8 +301,8 @@ func (s *Service) editHostApp(app *store.App, opts EditOpts) error {
 	if mode != store.ServeCommand {
 		mode = store.ServeStatic
 	}
-	if app.Type == store.TypeGo {
-		mode = store.ServeCommand // a Go app is always a built binary we supervise
+	if app.Type == store.TypeGo || app.Type == store.TypeBinary {
+		mode = store.ServeCommand // a built binary we supervise
 	}
 	app.ServeMode = mode
 	app.RootDir = strings.Trim(strings.TrimSpace(opts.RootDir), "/")
@@ -317,6 +317,10 @@ func (s *Service) editHostApp(app *store.App, opts EditOpts) error {
 		}
 		if app.StartCmd == "" {
 			app.StartCmd = defaultGoStartCmd
+		}
+	} else if app.Type == store.TypeBinary {
+		if app.StartCmd == "" {
+			app.StartCmd = defaultBinaryStartCmd
 		}
 	} else if app.StartCmd == "" {
 		app.StartCmd = defaultStartCmd

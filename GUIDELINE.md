@@ -289,6 +289,8 @@ migration — add a new one.**
   deployed_at` and the `deploy_keys` table (host apps cloned from a repository).
 - `0012_deploys.sql` — add `apps.hook_id/hook_secret/push_token_hash/
   push_token_hint` and the `deployments` table (deploying from outside the UI).
+- `0020_app_db_name.sql` — add `apps.db_name`: the shared database an app uses
+  when it is another app's ('' = its own). See §9.13.
 
 **Tables** (see `0001_init.sql` for exact columns):
 
@@ -534,8 +536,8 @@ holding everything the add-app form collected. The split it enforces:
   the `_/compose.yml` of any app that has one. A git app shows its repository
   fields *instead of* the app folder — its directory is the clone and cannot
   move, because a deploy resets it hard ([§9.9](#99-git-backed-apps)).
-- **Identity** — not editable: id, project, slug, type, engine, `db_mode`,
-  `wp_mode`. They name the app's containers, database and route shape, so
+- **Identity** — not editable: id, project, slug, type, engine, `db_mode`
+  (except a Laravel app's database switch, §9.13), `wp_mode`. They name the app's containers, database and route shape, so
   changing one is a migration, not a setting. `store.UpdateApp` writes only the
   first list, which is where that rule is actually enforced. `source_dir` is on
   the editable side despite naming a directory: a host app's files are the
@@ -946,6 +948,50 @@ Limits, all deliberate and tested:
   inventing a public one (`deployInfo.Unrouted`).
 
 ---
+
+### 9.13 Binary apps and moving databases (`internal/apps/binary.go`, `internal/apps/dbswitch.go`)
+
+- **Binary** (`store.TypeBinary`) runs a compiled executable. `serve_mode`
+  says where: `command` = a host process (the Go code paths, no build by
+  default, `./app`), `container` = busybox (`files/binary/compose.yml.tmpl`)
+  with the executable bind-mounted from `app/`. `IsHostProc` is false for the
+  container form; `IsBinaryContainer` names it.
+- **Deploys are uploads.** CI builds a static Linux executable and pushes it
+  (§9.10); `PushDeploy` swaps `app/` and, for a binary, always runs it —
+  `recreateBinary` (`up -d --force-recreate`, because the bind mount follows
+  the renamed directory only on a recreate) or `startStatic`. An app created
+  with no code is not started. A container binary takes no repository.
+- **Settings survive uploads**: a container binary's env is `_/.env`
+  (`env_file`), outside `app/`; a direct one's `.env` is carried over like a
+  shared-DB app's (`carryOverDBEnv`).
+- **Database** — one choice at create and on Settings → Database afterwards
+  (`ParseDBChoice` → `DBTarget`): none; shared — a new one (`SharedDBName`) or
+  another app's (a user of its own, `bpm_api2`, granted on the other's
+  database, recorded in `apps.db_name`); dedicated (container only) — a `db`
+  MariaDB in its stack (`db_mode` "dedicated"); external — a URL
+  (`mysql://`, `mariadb://`, `postgres://`, `db_mode` "external"). The
+  connection lands in the env as Laravel's `DB_*` plus `DATABASE_URL` (kept
+  verbatim for an external URL). "Join the network of" another container app
+  (`<project>_<app>_internal`) is separate and still available.
+- **One switch for laravel and binary** (`SetAppDB`, `dbswitch.go`). It only
+  repoints the app — the database it leaves keeps running with its data (a
+  laravel stack keeps its `db` service and `_volumes/mysql`), which is what
+  makes every switch reversible. It edits in place: `DB_*` in the compose
+  environment (laravel) and the app's `.env`, plus `xdev_shared` / an added
+  `db` service (`joinSharedNetwork`, `addDedicatedService`). "Copy the data
+  across" dumps and imports through a throwaway `mariadb:11` client on each
+  container's network (older dedicated images have no client) and is the only
+  step that writes a database. A laravel app can switch only while its stack
+  still has its own `db` service, and can't go to "none".
+- **Refusals that protect data** (checked before anything is touched,
+  `TestSwitchGuards`): copying into an external database or another app's;
+  leaving a shared database another app still uses; dedicated for a host
+  process.
+- **Deletes** — a guest drops only its user; an owner dumps but keeps a
+  database `SharedDBGuests` still names; and an app that switched away from
+  its own shared database still gets it dumped and dropped (`ownsSharedDB`).
+- The bundled rql still opens a laravel app's own db service; an external
+  database gets no pre-migration dump (it is not xdev's to restore).
 
 ## 10. Conventions & invariants
 

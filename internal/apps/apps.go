@@ -50,6 +50,10 @@ const (
 	defaultGoStartCmd = `./app`
 )
 
+// A binary app runs whatever executable CI uploaded; ./app is only the default
+// name, and the start command can say anything else (`./bpm-api`).
+const defaultBinaryStartCmd = `./app`
+
 // Port range xdev allocates host ports from (Phase 1 exposes apps directly;
 // Phase 2 moves them behind the shared Caddy proxy).
 const (
@@ -154,6 +158,16 @@ type CreateOpts struct {
 	// Distinct from Archive below: that restores an xdev backup of an app that
 	// already existed, and applies to every type. This is just code.
 	Upload io.Reader
+
+	// JoinApp is another app in the project whose private network a container
+	// binary joins, so it reaches that app's services (its db) by name. 0 = none.
+	JoinApp int64
+	// DBFrom is another app whose database on the shared server a binary app
+	// uses (DBMode "shared"), instead of a new one of its own. 0 = its own.
+	DBFrom int64
+	// DBURL is the external database a binary app connects to (DBMode
+	// "external"): mysql://user:pass@host:3306/db, or postgres://.
+	DBURL string
 
 	// Archive, when set, is a .tar.gz backup unpacked over the new app's files
 	// (after any scaffold, so the archive wins) before its first start.
@@ -313,6 +327,14 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 	if opts.Type == "laravel" {
 		app.LaravelServer = store.LaravelServerOr(opts.LaravelServer)
 	}
+	// A binary's mode decides whether it is a host process or a container app,
+	// which everything below branches on (IsHostProc), so it is set first.
+	if opts.Type == store.TypeBinary {
+		app.ServeMode = store.ServeCommand
+		if opts.ServeMode == store.ServeContainer {
+			app.ServeMode = store.ServeContainer
+		}
+	}
 
 	// A host app may live in a directory the user already has instead of one
 	// xdev creates. Resolve it before anything is written: it decides where every
@@ -345,14 +367,19 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 	// anything. Refusing here keeps a repository from being cloned into a stack
 	// that would ignore it.
 	if strings.TrimSpace(opts.Git.URL) != "" && !canDeployFromGit(opts.Type) {
-		return store.App{}, fmt.Errorf("a %s app cannot be deployed from a repository — static, go and laravel apps can", opts.Type)
+		return store.App{}, fmt.Errorf("a %s app cannot be deployed from a repository — static, go, binary and laravel apps can", opts.Type)
+	}
+	// A container binary is never built here: a static Linux executable for the
+	// engine's architecture is a CI job, so it is deployed by upload only.
+	if strings.TrimSpace(opts.Git.URL) != "" && app.IsBinaryContainer() {
+		return store.App{}, errors.New("a binary run in a container is deployed by upload (CI builds it) — run it directly to build from a repository")
 	}
 	// Uploaded code goes into an app that *is* its files. A container type
 	// builds its own from an image, so an archive would be unpacked into a
 	// directory nothing reads — better to say so than to accept the upload and
 	// quietly drop it.
-	if opts.Upload != nil && opts.Type != store.TypeStatic && opts.Type != store.TypeGo {
-		return store.App{}, fmt.Errorf("a %s app cannot be created from an uploaded archive — static and Go apps can", opts.Type)
+	if opts.Upload != nil && opts.Type != store.TypeStatic && opts.Type != store.TypeGo && opts.Type != store.TypeBinary {
+		return store.App{}, fmt.Errorf("a %s app cannot be created from an uploaded archive — static, Go and binary apps can", opts.Type)
 	}
 	if opts.Port != 0 && !takesPort(opts) {
 		return store.App{}, fmt.Errorf("a %s app has no port of its own to choose — leave the port blank", describeType(opts))
@@ -373,14 +400,30 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 			return store.App{}, err
 		}
 		app.UpstreamInsecure = opts.UpstreamInsecure
-	case opts.Type == store.TypeStatic, opts.Type == store.TypeGo:
+	case app.IsBinaryContainer():
+		if err := s.layoutBinaryContainer(&app, &opts, proj, appDir); err != nil {
+			return store.App{}, err
+		}
+	case app.IsHostProc():
 		if err := s.layoutStatic(&app, &opts, appDir); err != nil {
 			return store.App{}, err
 		}
 		// Opt-in shared database: provision it on xdev-db and drop the credentials
 		// into the app's .env, which the supervisor already layers into the
 		// process environment (staticEnv) — so the app just reads DB_* from env.
-		if opts.DBMode == store.DBShared {
+		if (opts.DBMode == store.DBShared || opts.DBMode == store.DBExternal) && app.Type == store.TypeBinary {
+			conn, err := s.binaryDB(&app, &opts, proj)
+			if err == nil {
+				err = writeDBEnv(filepath.Join(appDir, ".env"), conn.envBlock())
+			}
+			if err != nil {
+				discard()
+				return store.App{}, err
+			}
+		} else if opts.DBMode == store.DBDedicated && app.Type == store.TypeBinary {
+			discard()
+			return store.App{}, errors.New("a dedicated database runs in a container — choose \"In a container\", or a shared database")
+		} else if opts.DBMode == store.DBShared {
 			if err := s.provisionHostAppDB(&app, proj, appDir); err != nil {
 				discard()
 				return store.App{}, err
@@ -489,11 +532,17 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 	// create leaves the hostname resolving to a 502 — and burns an ACME issuance
 	// for a site that does not exist. So the domains go on last, once there is
 	// something behind them, and a failure below leaves the name unclaimed.
-	opts.Progress.report("start the stack", "")
-	if err := s.Start(saved.ID); err != nil {
-		return saved, err
+	// A binary app created with no code has nothing to run until CI's first
+	// upload, which starts it. Starting now would only crash-loop.
+	if saved.Type == store.TypeBinary && opts.Upload == nil && !saved.IsGit() && saved.SourceDir == "" {
+		opts.Progress.report("start the stack", "waiting for the first upload")
+	} else {
+		opts.Progress.report("start the stack", "")
+		if err := s.Start(saved.ID); err != nil {
+			return saved, err
+		}
+		opts.Progress.report("start the stack", "containers created")
 	}
-	opts.Progress.report("start the stack", "containers created")
 	// A container app cloned from a repository has no vendor/ — repositories
 	// gitignore it — and the production image cannot boot Octane without one.
 	// `compose up -d` still succeeds, because creating a container that then
@@ -805,8 +854,8 @@ func (s *Service) layoutStatic(app *store.App, opts *CreateOpts, appDir string) 
 	if mode != store.ServeCommand {
 		mode = store.ServeStatic
 	}
-	if app.Type == store.TypeGo {
-		mode = store.ServeCommand // a Go app is always a built binary we supervise
+	if app.Type == store.TypeGo || app.Type == store.TypeBinary {
+		mode = store.ServeCommand // a built binary we supervise
 	}
 	app.ServeMode = mode
 	app.RootDir = strings.Trim(strings.TrimSpace(opts.RootDir), "/")
@@ -838,6 +887,10 @@ func (s *Service) layoutStatic(app *store.App, opts *CreateOpts, appDir string) 
 			if app.StartCmd == "" {
 				app.StartCmd = defaultGoStartCmd
 			}
+		} else if app.Type == store.TypeBinary {
+			if app.StartCmd == "" {
+				app.StartCmd = defaultBinaryStartCmd
+			}
 		} else if app.StartCmd == "" {
 			app.StartCmd = defaultStartCmd
 		}
@@ -847,8 +900,8 @@ func (s *Service) layoutStatic(app *store.App, opts *CreateOpts, appDir string) 
 			return err
 		}
 		app.Port = ports[0]
-		if external || fromGit || fromUpload {
-			break // the code is already there — the user's folder, the clone, or the upload
+		if external || fromGit || fromUpload || app.Type == store.TypeBinary {
+			break // the code is already there (folder, clone, upload) — or, for a binary, CI's first upload brings it
 		}
 		// Drop a runnable starter directly in the folder (Vite for static, a
 		// net/http server for go), skipping any files the user already added, so
@@ -1031,7 +1084,8 @@ func (s *Service) startStatic(app store.App) error {
 
 	// Both the build step and a supervised start command need the app's
 	// toolchain on PATH; serve-mode static apps with no build step need nothing.
-	if app.ServeMode == store.ServeCommand || strings.TrimSpace(app.BuildCmd) != "" {
+	// A binary needs no toolchain to run, and its build command names its own.
+	if app.Type != store.TypeBinary && (app.ServeMode == store.ServeCommand || strings.TrimSpace(app.BuildCmd) != "") {
 		// Name the install route for the host OS: `brew` advice on a Linux server
 		// is a dead end, and the installer is the answer on both.
 		bin := "node"
@@ -1179,7 +1233,7 @@ func (s *Service) Delete(id int64, backupsRoot string) (err error) {
 	if app.IsHostProc() {
 		s.sup.Stop(id)
 		dir := s.appDir(app)
-		if app.DBMode == store.DBShared {
+		if s.ownsSharedDB(app) {
 			// Same dump-then-drop as container apps, or the database outlives the
 			// app that owned it.
 			proj, err := s.store.ProjectByID(app.ProjectID)
@@ -1207,7 +1261,7 @@ func (s *Service) Delete(id int64, backupsRoot string) (err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), composeTimeout)
 	defer cancel()
-	if app.DBMode == store.DBShared {
+	if s.ownsSharedDB(app) {
 		if proj, err := s.store.ProjectByID(app.ProjectID); err == nil {
 			s.archiveSharedDB(ctx, engine, app, proj.Slug, backupsRoot)
 		}

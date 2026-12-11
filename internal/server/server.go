@@ -126,6 +126,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /apps/{id}/snappymail", s.auth.RequireAuth(s.handleAppSnappyToggle))
 	mux.HandleFunc("POST /apps/{id}/webmail/hosts", s.auth.RequireAuth(s.handleAppWebmailHosts))
 	mux.HandleFunc("POST /apps/{id}/server", s.auth.RequireAuth(s.handleAppLaravelServer))
+	mux.HandleFunc("POST /apps/{id}/database-mode", s.auth.RequireAuth(s.handleAppDBMode))
 	mux.HandleFunc("GET /apps/{id}/deploys/partial", s.auth.RequireAuth(s.handleAppDeploysPartial))
 	mux.HandleFunc("POST /apps/{id}/deploys/clear", s.auth.RequireAuth(s.handleAppDeploysClear))
 

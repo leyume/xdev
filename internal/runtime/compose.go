@@ -136,6 +136,24 @@ func ExecToFile(ctx context.Context, engine Engine, path string, args ...string)
 	return nil
 }
 
+// ExecInput runs `<engine> <args...>` with stdin read from path (e.g. a SQL
+// dump fed to a mariadb client); output is wrapped into the error on failure.
+func ExecInput(ctx context.Context, engine Engine, path string, args ...string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	cmd := exec.CommandContext(ctx, string(engine), args...)
+	cmd.Stdin = f
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("%s %s failed: %w%s\n%s",
+			engine, strings.Join(args, " "), err, salient(string(out)), string(out))
+	}
+	return string(out), nil
+}
+
 // NetworkCreate creates a named network if it doesn't already exist. Both
 // podman and docker error with an "already exists" message we treat as success,
 // keeping the call idempotent across engines.

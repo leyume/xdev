@@ -1,0 +1,85 @@
+# A compiled executable run from app/ inside busybox: there is no image to
+# build, a deploy only swaps the files in app/ and recreates the container.
+# The executable must be a static Linux build for this host's architecture
+# (Rust: --target <arch>-unknown-linux-musl; Go: CGO_ENABLED=0).
+services:
+  app:
+    image: docker.io/library/busybox:stable-musl
+    container_name: {{.ProjectSlug}}_{{.AppSlug}}_app
+    restart: unless-stopped
+    working_dir: /app
+    command: ["sh", "-c", {{printf "%q" .StartCmd}}]
+    # Settings live in _/.env (the app's Env tab), not app/, so an upload that
+    # replaces app/ keeps them.
+    env_file: .env
+    environment:
+      PORT: "{{.HostPort}}"
+    volumes:
+      - ../app:/app
+      # The host's CA certificates, for outbound HTTPS (busybox has none).
+      - /etc/ssl:/etc/ssl:ro
+    ports:
+      - "{{.HostPort}}:{{.HostPort}}"
+{{- if .HasLimits}}
+    deploy:
+      resources:
+        limits:
+{{- if .CPULimit}}
+          cpus: "{{.CPUStr}}"
+{{- end}}
+{{- if .MemLimit}}
+          memory: {{.MemStr}}
+{{- end}}
+{{- end}}
+{{- if .Dedicated}}
+    depends_on:
+      - db
+{{- end}}
+    networks:
+      - projectnet
+{{- if .SharedDB}}
+      - shareddb
+{{- end}}
+{{- if .Dedicated}}
+      - internal
+{{- end}}
+{{- range $i, $n := .JoinNetworks}}
+      - join{{$i}}
+{{- end}}
+{{- if .Dedicated}}
+
+  # This app's own MariaDB, reached as db:3306; data under _volumes/mysql.
+  db:
+    image: docker.io/library/mariadb:11
+    container_name: {{.ProjectSlug}}_{{.AppSlug}}_db
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: {{.DBName}}
+      MARIADB_USER: {{.DBName}}
+      MARIADB_PASSWORD: {{.DBPass}}
+      MARIADB_ROOT_PASSWORD: {{.DBRootPass}}
+    volumes:
+      - ../_volumes/mysql:/var/lib/mysql
+    networks:
+      - internal
+{{- end}}
+
+networks:
+  projectnet:
+    name: {{.NetworkName}}
+    external: true
+{{- if .SharedDB}}
+  # The platform's shared MariaDB (xdev-db).
+  shareddb:
+    name: xdev_shared
+    external: true
+{{- end}}
+{{- if .Dedicated}}
+  internal:
+{{- end}}
+{{- range $i, $n := .JoinNetworks}}
+  # Another app's private network, to reach its services (e.g. its database as db:3306).
+  join{{$i}}:
+    name: {{$n}}
+    external: true
+{{- end}}

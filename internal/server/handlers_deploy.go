@@ -492,7 +492,7 @@ func (s *Server) appDeploys(app store.App, newToken string) *deployInfo {
 	// repository, because the webhook half is the only part that applies and it
 	// deploys by pulling. Everything else — WordPress, a compose stack — has no
 	// deploy path either half could drive.
-	if !app.IsHostProc() && !app.IsGit() {
+	if !app.IsHostProc() && !app.IsGit() && !app.IsBinaryContainer() {
 		return nil
 	}
 	info := &deployInfo{Ref: app.GitRef, NewToken: newToken, PushHint: app.PushTokenHint}

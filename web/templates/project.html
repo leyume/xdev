@@ -464,6 +464,63 @@
         </div>
       </template>
 
+      <!-- Binary: a compiled executable, run on the host or inside busybox. -->
+      <template x-if="type==='binary'">
+        <div x-data="{ bmode: 'command', bdb: '' }" x-effect="if (bmode !== 'container' && bdb === 'dedicated') bdb = ''">
+          <label>Where it runs
+            <select name="serve_mode" x-model="bmode">
+              <option value="command">Directly — a process on this host</option>
+              <option value="container">In a container — busybox, can join another app's network</option>
+            </select>
+          </label>
+          <p class="muted small" x-show="bmode==='container'" style="margin:-2px 0 10px">
+            The executable must be a static Linux build for this host's architecture
+            (Rust <code>--target …-unknown-linux-musl</code>, Go <code>CGO_ENABLED=0</code>). It is deployed by
+            upload: CI builds it and pushes it, xdev swaps <code>app/</code> and recreates the container.
+          </p>
+          <label>Database
+            <select name="db_mode" x-model="bdb">
+              <option value="">No database</option>
+              <option value="shared">Shared — a new database on the xdev MariaDB</option>
+              {{range .Apps}}{{if eq .DBMode "shared"}}<option value="app:{{.ID}}">Shared — {{.Name}}'s database (same data)</option>{{end}}{{end}}
+              <option value="dedicated" x-show="bmode==='container'">Dedicated — its own MariaDB in this app's stack</option>
+              <option value="external">External — a database server you give as a URL</option>
+            </select>
+          </label>
+          <label x-show="bdb==='external'">Connection URL <span class="muted">(<code>mysql://user:password@host:3306/database</code>, or <code>postgres://…</code>)</span>
+            <input type="text" name="db_url" spellcheck="false" autocomplete="off" :required="bdb==='external' && step===2"
+                   placeholder="mysql://user:password@db.example.com:3306/app">
+          </label>
+          <p class="muted small" x-show="bdb" style="margin:-2px 0 10px">
+            The connection goes into the app's <code>.env</code> as <code>DB_HOST</code>, <code>DB_PORT</code>,
+            <code>DB_DATABASE</code>, <code>DB_USERNAME</code>, <code>DB_PASSWORD</code> and <code>DATABASE_URL</code>.
+            Another app's database is shared through a user of this app's own, so deleting this app never drops it.
+          </p>
+          <template x-if="bmode==='command'">
+            <div>{{template "app_source" dict "Kind" "binary"}}</div>
+          </template>
+          <template x-if="bmode==='container'">
+            <div>
+              <label>The build <span class="muted">(optional — a .zip or .tar.gz with the executable; blank = wait for CI's first upload)</span>
+                <input type="file" name="code_archive" accept=".zip,.tar.gz,.tgz,application/zip,application/gzip,application/x-gzip">
+              </label>
+              <label>Join the network of <span class="muted">(optional — reach that app's services by name, e.g. its database as <code>db:3306</code>)</span>
+                <select name="join_app">
+                  <option value="0">No other app</option>
+                  {{range .Apps}}{{if .ComposePath}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+                </select>
+              </label>
+            </div>
+          </template>
+          <label x-show="bmode==='command' && src==='git'">Build command <span class="muted">(runs on this host before start — e.g. <code>cargo build --release &amp;&amp; cp target/release/api app</code>)</span>
+            <input type="text" name="build_cmd" placeholder="cargo build --release &amp;&amp; cp target/release/api app" spellcheck="false">
+          </label>
+          <label>Start command <span class="muted">(<code>$PORT</code> is set for you — blank = <code>./app</code>)</span>
+            <input type="text" name="start_cmd" placeholder="./app" spellcheck="false">
+          </label>
+        </div>
+      </template>
+
       <!-- Proxy: just a Caddy route forwarding the domain to another server. -->
       <template x-if="type==='proxy'">
         <label>Upstream URL <span class="muted">(the server to forward to — e.g. <code>http://10.0.0.5:3000</code>. Add a path if the app sits under one there, like <code>https://mail.example.com/webmail</code>)</span>
@@ -1207,14 +1264,14 @@ function detectComposePorts(text, maxSlots) {
 {{define "app_source"}}
 <label>Where the code comes from
   <select x-model="src">
-    <option value="new">A new folder in this project{{if eq .Kind "static"}} — with a starter app{{end}}</option>
-{{if eq .Kind "static"}}    <option value="upload">A .zip or .tar.gz of my code, uploaded now</option>
+    <option value="new">A new folder in this project{{if eq .Kind "static"}} — with a starter app{{else if eq .Kind "binary"}} — CI uploads the build{{end}}</option>
+{{if ne .Kind "go"}}    <option value="upload">A .zip or .tar.gz of my code, uploaded now</option>
 {{end}}    <option value="folder">A folder I already have on this host</option>
     <option value="git">A GitHub repository — cloned, built, and redeployable</option>
   </select>
 </label>
 
-{{if eq .Kind "static"}}
+{{if ne .Kind "go"}}
 <template x-if="src==='upload'">
   <div>
     <label>Your code <span class="muted">(a .zip or .tar.gz — the built site, or the project to build)</span>

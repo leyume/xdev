@@ -47,6 +47,15 @@ type Data struct {
 	SharedDB bool
 	DBName   string // database AND user name on xdev-db (<project>_<app>)
 	DBPass   string // generated password for that user
+
+	// Binary apps run in a container: the command that starts the executable,
+	// and other apps' private networks to join (e.g. "bpm_api_internal").
+	StartCmd     string
+	JoinNetworks []string
+	// Dedicated gives a binary its own MariaDB service (db), DBName/DBPass
+	// for its app user and DBRootPass for root.
+	Dedicated  bool
+	DBRootPass string
 }
 
 // HasLimits reports whether any resource limit is set (drives the deploy block).
@@ -76,6 +85,7 @@ func Catalog() []TypeInfo {
 	return []TypeInfo{
 		{"static", "Static", "Files or a Node dev server", "Static site/app served by xdev with your system Node — no container. Code lives directly in the app folder.", true},
 		{"go", "Go", "Built + run with system Go", "Go app built and run on the host with your system Go toolchain — no container. Code lives directly in the app folder.", true},
+		{"binary", "Binary", "Run a compiled executable", "A compiled executable (Rust, Go, Zig…) uploaded by CI or built from a repository — run directly on the host, or inside a tiny busybox container that can join another app's network.", true},
 		{"proxy", "Proxy", "Forward to another server", "Forward this domain to another server — just a Caddy route to an upstream URL. No container, process, or files.", true},
 		{"compose", "Compose", "Bring your own compose.yml", "Bring your own docker-compose.yml / compose.yml — paste or upload it and xdev runs the stack as-is, routing a domain to each port it publishes.", true},
 		{"wordpress", "WordPress", "Shared PHP host or its own stack", "WordPress + MariaDB, code in app/.", true},

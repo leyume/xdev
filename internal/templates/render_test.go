@@ -390,3 +390,36 @@ func TestLaravelKeepsStateOutOfTheCheckout(t *testing.T) {
 		}
 	}
 }
+
+// TestBinaryJoinsNetworks: a container binary joins another app's private
+// network as an external one, so it reaches that app's db by name.
+func TestBinaryJoinsNetworks(t *testing.T) {
+	out, err := RenderCompose("binary", Data{ProjectSlug: "bpm", NetworkName: "xdev_bpm", AppSlug: "api2",
+		HostPort: 20032, StartCmd: "./bpm-api", JoinNetworks: []string{"bpm_api_internal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"- join0", "name: bpm_api_internal", `"20032:20032"`, `PORT: "20032"`, `["sh", "-c", "./bpm-api"]`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q\n%s", want, out)
+		}
+	}
+}
+
+// TestBinaryDatabases: shared joins xdev_shared; dedicated brings a db service
+// on a private network.
+func TestBinaryDatabases(t *testing.T) {
+	d := Data{ProjectSlug: "bpm", NetworkName: "xdev_bpm", AppSlug: "api2", HostPort: 1, StartCmd: "./a"}
+	d.SharedDB = true
+	out, _ := RenderCompose("binary", d)
+	if !strings.Contains(out, "- shareddb") || !strings.Contains(out, "name: xdev_shared") || strings.Contains(out, "mariadb") {
+		t.Errorf("shared:\n%s", out)
+	}
+	d.SharedDB, d.Dedicated, d.DBName, d.DBPass, d.DBRootPass = false, true, "app", "p", "r"
+	out, _ = RenderCompose("binary", d)
+	for _, want := range []string{"container_name: bpm_api2_db", "MARIADB_PASSWORD: p", "- internal", "  internal:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("dedicated missing %q\n%s", want, out)
+		}
+	}
+}

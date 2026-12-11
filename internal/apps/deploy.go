@@ -278,6 +278,14 @@ func (s *Service) PushDeploy(id int64, archive io.Reader, trigger string) (targe
 		os.RemoveAll(retired)
 	}
 
+	// A binary's upload is a release: it runs it, even on the first upload to an
+	// app created empty. Anything else follows the rules below.
+	if app.IsBinaryContainer() {
+		return target, s.recreateBinary(app)
+	}
+	if app.Type == store.TypeBinary {
+		return target, s.startStatic(app)
+	}
 	// A command-mode app *is* the uploaded files, so it has to be restarted onto
 	// them; a serve-mode app is already serving the new directory.
 	if app.ServeMode == store.ServeCommand && app.Status == store.AppRunning {
@@ -302,8 +310,12 @@ func (s *Service) PushDeploy(id int64, archive io.Reader, trigger string) (targe
 // Only for an app xdev provisioned a database for, and only when the archive
 // did not bring its own .env — supplying one is how you replace these settings
 // deliberately, as opposed to losing them by not thinking about it.
+//
+// A direct binary keeps its .env the same way: an upload is the executable,
+// and its settings are not CI's to carry. (A container binary's .env is in _/,
+// outside what an upload replaces.)
 func carryOverDBEnv(app store.App, target, staging string) error {
-	if app.DBMode != store.DBShared {
+	if app.DBMode != store.DBShared && !(app.Type == store.TypeBinary && app.IsHostProc()) {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(staging, ".env")); err == nil {
@@ -342,8 +354,11 @@ func (s *Service) PushTarget(id int64) (string, error) {
 // pushTarget is the directory a pushed build replaces, and the place the rules
 // about what xdev may overwrite are enforced.
 func (s *Service) pushTarget(app store.App) (string, error) {
+	if app.IsBinaryContainer() {
+		return s.codeDir(app), nil // app/, bind-mounted into the container
+	}
 	if !app.IsHostProc() {
-		return "", errors.New("pushed builds apply to static and Go apps — a container app is deployed by its compose file")
+		return "", errors.New("pushed builds apply to static, Go and binary apps — a container app is deployed by its compose file")
 	}
 	if app.IsExternalDir() {
 		// The whole point of pointing an app at your own folder is that xdev does

@@ -136,7 +136,10 @@ func (s *Server) renderAppSettingsWith(w http.ResponseWriter, r *http.Request, a
 		"SlotPorts":    ports,
 		"ServicePort":  servicePort(svc),
 		"ServiceLabel": serviceLabel(app.Type),
-		"DB":           appDB(app, proj, svc),
+		"DB":           s.appDB(app, proj, svc),
+		"CanSwitchDB":  s.apps.CanSwitchDB(app),
+		"DBChoice":     s.apps.DBChoice(app),
+		"SharedApps":   s.sharedDBApps(app),
 		"MaxDomains":   maxComposeDomains,
 		"HasCompose":   app.ComposePath != "",
 		"ComposeName":  composeFileLabel(app),
@@ -259,6 +262,7 @@ func settingsFormFrom(r *http.Request) appSettingsForm {
 // moving between shared and dedicated copies data, so it is a migration.
 type appDBInfo struct {
 	Shared      bool
+	Mode        string // Shared | Dedicated | External | None
 	Name        string // the database this app uses
 	User        string // the account it connects as
 	Server      string // where that database lives, as the app's containers see it
@@ -275,14 +279,34 @@ type appDBInfo struct {
 // (internal/templates/files/{laravel,wordpress}/compose.yml.tmpl) — if those
 // change, this has to follow. Shared mode has no such duplication: the name is
 // computed by the same function that provisions it.
-func appDB(app store.App, proj store.Project, svc []store.ServiceDomain) *appDBInfo {
-	if !apps.UsesDB(app.Type) {
+func (s *Server) appDB(app store.App, proj store.Project, svc []store.ServiceDomain) *appDBInfo {
+	if !apps.UsesDB(app.Type) && app.Type != store.TypeBinary {
 		return nil
 	}
-	info := &appDBInfo{Shared: app.DBMode == store.DBShared || app.IsSharedWP()}
+	info := &appDBInfo{Shared: app.DBMode == store.DBShared || app.IsSharedWP(), Mode: "Dedicated"}
+	switch {
+	case info.Shared:
+		info.Mode = "Shared"
+	case app.DBMode == store.DBExternal:
+		info.Mode = "External"
+	case app.Type == store.TypeBinary && app.DBMode == "":
+		info.Mode = "None"
+	}
+	// External and binary apps: what the app's .env actually points at.
+	if !info.Shared && (app.DBMode == store.DBExternal || app.Type == store.TypeBinary) {
+		host, port, name, user := s.apps.EnvDBConn(app)
+		info.Name, info.User = name, user
+		if host != "" {
+			info.Server = host + ":" + port
+		}
+		return info
+	}
 	if info.Shared {
 		info.Name = apps.SharedDBName(proj.Slug, app.Slug)
 		info.User = info.Name
+		if app.DBName != "" { // another app's database, through a user of its own
+			info.Name = app.DBName
+		}
 		info.Server = "xdev-db:3306"
 		info.ManageURL = "/database/" + info.Name
 	} else {
@@ -368,6 +392,19 @@ func (s *Server) forwardApps(app store.App) []store.App {
 	out := make([]store.App, 0, len(all))
 	for _, a := range all {
 		if a.ID != app.ID {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// sharedDBApps are the other apps in the project with a database of their own
+// on the shared server — what "use another app's database" can point at.
+func (s *Server) sharedDBApps(app store.App) []store.App {
+	all, _ := s.store.ListAppsByProject(app.ProjectID)
+	var out []store.App
+	for _, a := range all {
+		if a.ID != app.ID && a.DBMode == store.DBShared && a.DBName == "" {
 			out = append(out, a)
 		}
 	}
