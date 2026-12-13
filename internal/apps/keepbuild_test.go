@@ -50,7 +50,7 @@ func TestPruneToBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Every dotenv file stays: the build reads .env.production, and git ignores
-	// it, so nothing could bring it back (bpm-ui lost its VITE_API this way).
+	// it, so nothing could bring it back.
 	want := []string{".env", ".env.production", ".env.production.example", ".git/HEAD",
 		"dist/assets/app.js", "dist/index.html"}
 	if got := listTree(t, dir); !equalStrings(got, want) {
