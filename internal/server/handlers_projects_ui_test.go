@@ -105,7 +105,7 @@ func TestProjectsEmptyStateHasNoSwitch(t *testing.T) {
 // something. A row is one per line and drops the per-app breakdown that is the
 // whole reason a card is tall.
 func TestListViewIsStyled(t *testing.T) {
-	css := renderProjects(t, twoProjects())
+	css := appCSS(t)
 
 	for _, want := range []string{
 		".project-grid.is-list { grid-template-columns: 1fr;",

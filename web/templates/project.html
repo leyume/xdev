@@ -88,6 +88,15 @@
 
 {{if .NeedsHosts}}
 <div class="alert warn-banner">
+  {{if .DNSZones}}
+  <strong>⚠ {{len .NeedsHosts}} local domain{{if gt (len .NeedsHosts) 1}}s{{end}} won't resolve in your browser yet.</strong>
+  <p class="muted small">Set up local DNS for <code>{{range $i, $z := .DNSZones}}{{if $i}}</code>, <code>{{end}}{{$z}}{{end}}</code> —
+    one password prompt, and every app you add to {{if gt (len .DNSZones) 1}}these domains{{else}}this domain{{end}} later resolves on its own.</p>
+  <form class="inline" method="post" action="/settings/hosts-sync">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button class="primary" type="submit">Set up local DNS</button>
+  </form>
+  {{else}}
   <strong>⚠ These domains need an <code>/etc/hosts</code> entry to resolve in your browser.</strong>
   <p class="muted small">Click below to add them (you'll get a one-time password prompt) — or change an
     app's domain to end in <code>.localhost</code>, which resolves to 127.0.0.1 automatically with no edit:</p>
@@ -97,10 +106,11 @@
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <button class="primary" type="submit">Add to hosts file</button>
   </form>
+  {{end}}
 </div>
 {{end}}
-{{if .ProxyEnabled}}
-<div class="alert warn-banner">🔒 For a trusted padlock on local HTTPS, run once: <code>sudo caddy trust</code></div>
+{{if and .ProxyEnabled .TrustHint}}
+<div class="alert warn-banner">🔒 For a trusted padlock on local HTTPS, run once: <code>{{.TrustHint}}</code></div>
 {{end}}
 
 <div class="grid-main">
@@ -117,11 +127,7 @@
          x-init="if (cardLinked('{{.Slug}}', {{.ID}})) { collapsed = false; $nextTick(() => $el.scrollIntoView({ block: 'start' })) }
                  $watch('collapsed', c => cardParam('{{.Slug}}', !c))"
          @dragstart="onDragStart($event)" @dragend="onDragEnd($event)"
-         x-data="{collapsed:true, tab:'metrics', loaded:{},
-        open(t){ this.tab=t; if(t!=='metrics' && !this.loaded[t]){ this.loaded[t]=true; this.fetchPartial(t); } },
-        async fetchPartial(t){ const el=this.$refs[t];
-          try{ const r=await fetch('/apps/{{.ID}}/'+t+'/partial',{credentials:'same-origin'}); el.innerHTML=await r.text(); const pre=el.querySelector('pre'); if(pre) pre.scrollTop=pre.scrollHeight; }
-          catch(e){ el.textContent='Could not load.'; } }}">
+         x-data="{collapsed:true}">
       {{/* In the gutter, not in the header row: it is absolutely positioned, so
            it takes no layout space and the header's own controls keep the
            places they had before there was a handle at all.
@@ -137,15 +143,19 @@
            @keydown.enter="collapsed=!collapsed" @keydown.space.prevent="collapsed=!collapsed"
            :aria-expanded="(!collapsed).toString()">
         <span class="chevron ico" :class="{'is-collapsed':collapsed}">{{template "icon_chevron" .}}</span>
-        <span class="status {{.Status}}" title="{{.Status}}"></span>
-        <span class="app-card-name">{{.Name}}</span>
+        <span class="status {{statusClass .}}" title="{{statusTitle .}}"></span>
+        <a class="app-card-name" href="/apps/{{.ID}}" @click.stop>{{.Name}}</a>
         <span class="chip">{{.Type}}</span>
         {{if eq .WPMode "shared"}}<span class="chip">shared host</span>{{end}}
+        {{/* The address is what you came for: visible without expanding, and a
+             link straight to the site. */}}
+        {{$url := ""}}{{if .Domain}}{{if $.ProxyEnabled}}{{$url = printf "https://%s%s" .Domain (portSuffix $.HTTPSPort)}}{{end}}{{else}}{{$url = index $.Addresses .ID}}{{end}}
+        {{if .Domain}}<span class="app-card-addr">{{template "host_link" dict "Host" .Domain "Proxy" $.ProxyEnabled "Port" $.HTTPSPort}}</span>
+        {{else if $url}}<span class="app-card-addr"><a class="host-link" href="{{$url}}" target="_blank" rel="noopener" @click.stop>{{trimPrefix $url "http://"}}<span class="host-arrow" aria-hidden="true">↗</span></a></span>{{end}}
         <span class="spacer"></span>
-        <!-- Icon-only actions, in the header rather than the tab bar: editing an
-             app shouldn't require expanding it first. Each carries its name as
-             a hover label (data-tip) and as aria-label; @click.stop so a click
-             acts instead of toggling the card. -->
+        <!-- Icon-only actions. Each carries its name as a hover label (data-tip)
+             and as aria-label; @click.stop so a click acts instead of toggling
+             the card. Delete lives on the app's page, away from Stop. -->
         {{if .IsGit}}
         <form class="inline" method="post" action="/apps/{{.ID}}/deploy" @click.stop>
           <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
@@ -153,8 +163,10 @@
                   type="submit">{{template "icon_deploy" .}}</button>
         </form>
         {{end}}
-        <a class="iconbtn tip" data-tip="Settings" aria-label="Settings"
-           href="/apps/{{.ID}}/settings" @click.stop>{{template "icon_settings" .}}</a>
+        <form class="inline act-stop" method="post" action="/apps/{{.ID}}/restart" @click.stop>
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button class="iconbtn tip" data-tip="Restart" aria-label="Restart" type="submit">{{template "icon_refresh" .}}</button>
+        </form>
         <form class="inline act-stop" method="post" action="/apps/{{.ID}}/stop" @click.stop>
           <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
           <button class="iconbtn tip" data-tip="Stop" aria-label="Stop" type="submit">{{template "icon_stop" .}}</button>
@@ -163,11 +175,8 @@
           <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
           <button class="iconbtn tip go" data-tip="Start" aria-label="Start" type="submit">{{template "icon_play" .}}</button>
         </form>
-        <form class="inline" method="post" action="/apps/{{.ID}}/delete" @click.stop
-          data-confirm="Delete app {{.Name}}?">
-          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-          <button class="iconbtn tip danger" data-tip="Delete" aria-label="Delete" type="submit">{{template "icon_trash" .}}</button>
-        </form>
+        <a class="iconbtn tip" data-tip="App page — logs, env, backups, settings" aria-label="App page"
+           href="/apps/{{.ID}}" @click.stop>{{template "icon_settings" .}}</a>
       </div>
 
       <div class="app-card-body" :class="{open: !collapsed}"><div class="app-card-body-inner">
@@ -176,7 +185,7 @@
            webmail that is on), every hostname on its own line — and below them
            the quieter facts: port, repository, database, limits. */}}
       <div class="app-card-links">
-        {{if eq .Type "mail"}}
+        {{if .IsMail}}
         {{range index $.MailRows .ID}}
         <div class="meta link-tile">
           <span class="meta-k">{{.Label}}</span>
@@ -254,35 +263,7 @@
         {{end}}
       </div>
 
-      <div class="tabs">
-        {{if ne .Type "proxy"}}{{/* proxy apps have nothing local to measure, log, or back up */}}
-        <span class="tab" :class="{active: tab==='metrics'}" @click="tab='metrics'">Metrics</span>
-        <span class="tab" :class="{active: tab==='logs'}" @click="open('logs')">Logs</span>
-        {{if ne .WPMode "shared"}}{{/* shared-host WP is configured by wp-config.php, not .env */}}
-        <span class="tab" :class="{active: tab==='env'}" @click="open('env')">Env</span>
-        {{end}}
-        <span class="tab" :class="{active: tab==='backups'}" @click="open('backups')">Backups</span>
-        {{end}}
-      </div>
-
-      {{if ne .Type "proxy"}}
-      <div class="tab-panel" x-show="tab==='metrics'">
-        <div id="cpuChart-{{.ID}}" class="mini-chart"></div>
-        <div id="memChart-{{.ID}}" class="mini-chart"></div>
-      </div>
-      <div class="tab-panel" x-show="tab==='logs'" style="display:none">
-        <div x-ref="logs"><div class="muted small">Loading…</div></div>
-        <div class="muted small"><a href="/apps/{{.ID}}/logs">open full logs ↗</a></div>
-      </div>
-      <div class="tab-panel" x-show="tab==='env'" style="display:none">
-        <div x-ref="env"><div class="muted small">Loading…</div></div>
-        <div class="muted small"><a href="/apps/{{.ID}}/env">edit .env ↗</a></div>
-      </div>
-      <div class="tab-panel" x-show="tab==='backups'" style="display:none">
-        <div x-ref="backups"><div class="muted small">Loading…</div></div>
-        <div class="muted small"><a href="/apps/{{.ID}}/backups">manage backups ↗</a></div>
-      </div>
-      {{end}}
+      <a class="more-link app-card-more" href="/apps/{{.ID}}">Metrics, logs, env &amp; backups →</a>
       </div></div>
     </div>
     {{end}}
@@ -316,15 +297,16 @@
     </section>
     {{end}}
 
-    <section class="card danger-zone">
-      <div class="card-head"><h3 class="danger-title">Danger zone</h3></div>
+    {{/* Folded away: it is the one thing on this page nobody needs by accident. */}}
+    <details class="card danger-zone">
+      <summary class="card-head"><h3 class="danger-title">Danger zone</h3></summary>
       <p class="muted small">Removes every app, the network, and all volumes.</p>
       <form method="post" action="/projects/{{.Project.Slug}}/delete"
         onsubmit="return confirm('Delete project {{.Project.Name}} and all its apps?')">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <button class="danger" type="submit" style="width:100%">Delete project</button>
       </form>
-    </section>
+    </details>
   </div>
 </div>
 
@@ -366,7 +348,7 @@
         </span>
         <span class="step-sep"></span>
         <span class="step-pip" :class="{active: step===3}">
-          <span class="num">3</span> Options
+          <span class="num">3</span> Options <span class="muted">(optional)</span>
         </span>
       </div>
 
@@ -429,7 +411,7 @@
           </label>
           {{template "app_source" dict "Kind" "static"}}
           <label x-show="serve==='serve'">Folder to serve <span class="muted">(subdir of the app folder, optional — e.g. <code>dist</code>; blank = the app folder itself<span x-show="src==='git'" x-cloak>, or the build output the repository implies</span>)</span>
-            <input type="text" name="root_dir" placeholder="dist" spellcheck="false">
+            <input type="text" name="root_dir" :placeholder="src==='new' ? 'blank — the starter serves its own folder' : 'dist'" spellcheck="false">
           </label>
           <label>Build command <span class="muted">(optional, runs once with system Node — e.g. <code>npm ci &amp;&amp; npm run build</code><span x-show="src==='git'" x-cloak>; blank = read from the repository's <code>package.json</code></span>)</span>
             <input type="text" name="build_cmd" placeholder="npm ci &amp;&amp; npm run build" spellcheck="false">
@@ -778,8 +760,11 @@
         <button type="button" x-show="step>1 && !running" @click="back()">← Back</button>
         <span class="spacer"></span>
         <span class="muted small" x-show="step===1 && !type">Choose a type to continue</span>
-        <button type="button" class="primary" x-show="step<3" :disabled="!type" @click="next()">Continue →</button>
-        <button class="primary" type="submit" x-show="step===3" :class="{'is-busy': busy}" :disabled="busy"
+        <button type="button" class="primary" x-show="step===1" :disabled="!type" @click="next()">Continue →</button>
+        <!-- Step 3 is optional: most apps are created straight from Setup. The
+             browser still checks Setup's required fields before submitting. -->
+        <button type="button" x-show="step===2 && !running" @click="next()">More options →</button>
+        <button class="primary" type="submit" x-show="step>=2" :class="{'is-busy': busy}" :disabled="busy"
                 x-text="running ? 'Creating…' : 'Create &amp; start app'"></button>
       </div>
     </form>
@@ -1202,56 +1187,6 @@ function detectComposePorts(text, maxSlots) {
 }
 </script>
 
-<link rel="stylesheet" href="/static/uPlot.min.css">
-<script src="/static/uPlot.iife.min.js"></script>
-<script>
-(function () {
-  {{range .Apps}}
-  loadAppChart({{.ID}});
-  {{end}}
-  function opts(label, color, width) {
-    const axis = { stroke: '#96909f', grid: { stroke: 'rgba(255,255,255,0.06)' }, ticks: { stroke: 'rgba(255,255,255,0.06)' } };
-    return {
-      width: width, height: 140,
-      scales: { x: { time: true } },
-      axes: [axis, axis],
-      series: [{}, { label: label, stroke: color, width: 2, fill: color + '22' }],
-      legend: { show: false },
-    };
-  }
-  // Keep a chart as wide as its panel: the card can change width (window
-  // resize, a card drawn while collapsed). Height stays as set.
-  function fit(plot, el) {
-    if (typeof ResizeObserver === 'undefined') return;
-    new ResizeObserver(() => {
-      const w = el.clientWidth;
-      if (w > 0 && Math.abs(w - plot.width) > 1) plot.setSize({ width: w, height: plot.height });
-    }).observe(el);
-  }
-  async function loadAppChart(id) {
-    const cpuEl = document.getElementById('cpuChart-' + id);
-    const memEl = document.getElementById('memChart-' + id);
-    if (!cpuEl || !memEl) return;
-    // End to end: as wide as the card's panel, at the same height.
-    const w = cpuEl.clientWidth || 360;
-    try {
-      const r = await fetch(`/apps/${id}/metrics.json`, { credentials: 'same-origin' });
-      const d = await r.json();
-      if (!d.t || d.t.length === 0) {
-        cpuEl.innerHTML = '<p class="muted small">No samples yet — they appear once the app has run for a minute.</p>';
-        cpuEl.classList.add('is-empty');
-        memEl.remove();
-        return;
-      }
-      // CPU in cores (samples are per-container %, 100 = one core).
-      fit(new uPlot(opts('cores', '#b48cff', w), [d.t, d.cpu.map(v => v / 100)], cpuEl), cpuEl);
-      fit(new uPlot(opts('MiB', '#8ce8b8', w), [d.t, d.mem], memEl), memEl);
-    } catch (e) {
-      cpuEl.innerHTML = '<p class="muted small">Could not load metrics.</p>';
-    }
-  }
-})();
-</script>
 </div>
 {{end}}
 
@@ -1374,4 +1309,4 @@ function detectComposePorts(text, maxSlots) {
 {{/* host_link — one hostname as an https link through the proxy (with the
      HTTPS port when it isn't 443), or as plain text when there is no proxy.
      Args: dict "Host" h "Proxy" bool "Port" int. */}}
-{{define "host_link"}}{{if .Proxy}}<a class="host-link" href="https://{{.Host}}{{if and .Port (ne .Port 443)}}:{{.Port}}{{end}}" target="_blank" rel="noopener">{{.Host}}<span class="host-arrow" aria-hidden="true">↗</span></a>{{else}}<span class="host-link">{{.Host}}</span>{{end}}{{end}}
+

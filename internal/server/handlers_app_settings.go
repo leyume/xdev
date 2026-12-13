@@ -57,6 +57,7 @@ func (s *Server) handleAppSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	form := settingsFormFrom(r)
+	before := s.apps.RuntimeFingerprint(app)
 	updated, err := s.apps.Update(app.ID, apps.EditOpts{
 		Name:      form.Name,
 		Domain:    form.Domain,
@@ -84,11 +85,14 @@ func (s *Server) handleAppSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.AddEvent(proj.ID, app.ID, "info", "Updated settings for app "+updated.Name)
 
+	// Restart only when the change reaches what the running app reads (its
+	// command, folder, compose file or .env); routes move live on reconcile.
 	// Stop-then-start rather than a bare start: an app that switched from
 	// serving files to running a command has a process to retire, and a compose
 	// stack whose file changed should come up from the new one.
 	target := "/apps/" + strconv.FormatInt(app.ID, 10) + "/settings"
-	if app.Status == store.AppRunning {
+	restarted := app.Status == store.AppRunning && s.apps.RuntimeFingerprint(updated) != before
+	if restarted {
 		_ = s.apps.Stop(app.ID)
 		if err := s.apps.Start(app.ID); err != nil {
 			// The settings are saved; say so, and report why it didn't come back.
@@ -98,7 +102,11 @@ func (s *Server) handleAppSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.reconcile()
-	http.Redirect(w, r, target+"?saved=1", http.StatusSeeOther)
+	q := "?saved=1"
+	if restarted {
+		q += "&restarted=1"
+	}
+	http.Redirect(w, r, target+q, http.StatusSeeOther)
 }
 
 // actionResult is the output of a maintenance command run inside a container
@@ -131,7 +139,13 @@ func (s *Server) renderAppSettingsWith(w http.ResponseWriter, r *http.Request, a
 		}
 	}
 	s.render(w, r, "app_settings", viewData{
-		"Title":        app.Name + " settings · xdev",
+		"Title": app.Name + " · xdev",
+		// The header and Overview: where the app answers and what happened to it.
+		"Hosts":        appHosts(s, app),
+		"AppURL":       s.appURL(app),
+		"ProxyEnabled": s.proxyEnabled(),
+		"AppEvents":    appEvents(s, app),
+		"Busy":         s.apps.Busy(app.ID),
 		"App":          app,
 		"Project":      proj,
 		"Form":         form,
@@ -170,6 +184,7 @@ func (s *Server) renderAppSettingsWith(w http.ResponseWriter, r *http.Request, a
 		"PortAddress": s.reach().PortAddress(app.Port),
 		"PortOnly":    s.reach().PortOnly(),
 		"Saved":       r.URL.Query().Get("saved") != "",
+		"Restarted":   r.URL.Query().Get("restarted") != "",
 		"Msg":         r.URL.Query().Get("msg"),
 		"Ops":         s.appOps(app),
 		"HTTPSPort":   s.httpsPort,
@@ -315,7 +330,7 @@ func (s *Server) appDB(app store.App, proj store.Project, svc []store.ServiceDom
 		info.ManageURL = "/database/" + info.Name
 	} else {
 		info.Server = "db:3306"
-		if app.Type == "laravel" {
+		if app.IsLaravel() {
 			info.Name, info.User = "laravel", "laravel"
 		} else {
 			info.Name, info.User = "wordpress", "wp"
@@ -323,7 +338,7 @@ func (s *Server) appDB(app store.App, proj store.Project, svc []store.ServiceDom
 	}
 	// The bundled Adminer, when the type ships one (Laravel does, in both DB
 	// modes — pointed at whichever server the app uses).
-	if app.Type == "laravel" && len(svc) > 0 {
+	if app.IsLaravel() && len(svc) > 0 {
 		info.Adminer, info.AdminerPort = svc[0].Host, svc[0].Port
 		info.AdminerOn = "the shared xdev-db server"
 		if !info.Shared {
@@ -335,15 +350,7 @@ func (s *Server) appDB(app store.App, proj store.Project, svc []store.ServiceDom
 
 // serviceLabel names the second web UI a type bundles, for the domain row that
 // points at it. "" means the type has none.
-func serviceLabel(appType string) string {
-	switch appType {
-	case "laravel":
-		return "rql"
-	case "mail":
-		return "Mail admin"
-	}
-	return ""
-}
+func serviceLabel(appType string) string { return store.KindOf(appType).SecondaryLabel }
 
 // servicePort is the host port behind a bundled UI's hostname (0 if none).
 func servicePort(svc []store.ServiceDomain) int {
@@ -413,4 +420,39 @@ func (s *Server) sharedDBApps(app store.App) []store.App {
 		}
 	}
 	return out
+}
+
+// appHosts is every hostname the app answers at, its address first.
+func appHosts(s *Server, app store.App) []string {
+	hs, err := s.store.AppHostnames(app.ID)
+	if err != nil || len(hs) == 0 {
+		if app.Domain != "" {
+			return []string{app.Domain}
+		}
+		return nil
+	}
+	return hs
+}
+
+// appURL is the link to the app's site: https://<domain> when the proxy
+// routes it, its port address otherwise ("" when it has neither).
+func (s *Server) appURL(app store.App) string {
+	if app.Domain != "" {
+		if !s.proxyEnabled() {
+			return ""
+		}
+		u := "https://" + app.Domain
+		if s.httpsPort != 0 && s.httpsPort != 443 {
+			u += ":" + strconv.Itoa(s.httpsPort)
+		}
+		return u
+	}
+	return s.reach().Address(app)
+}
+
+// appEvents is the app's recent activity for its Overview (a sixth row means
+// "See all").
+func appEvents(s *Server, app store.App) []store.Event {
+	ev, _ := s.store.ListEventsByApp(app.ID, 6)
+	return ev
 }

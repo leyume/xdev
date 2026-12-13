@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,25 @@ type Reconciler struct {
 	// ManageHosts toggles writing the hosts file (best-effort; failures are
 	// logged, not fatal, since it usually needs elevated privileges).
 	ManageHosts bool
+
+	// dns answers local hostnames for macOS once /etc/resolver points at it
+	// (EnableDNS); nil = the hosts file is the only way they resolve.
+	dns         *domains.DNS
+	dnsPort     int
+	resolverDir string
+	// hostsErr is the last hosts-file failure logged: one that repeats on
+	// every Sync (no root) is logged once, not on every change in the UI.
+	hostsErr string
 }
+
+// EnableDNS hands local hostnames to d, which listens on 127.0.0.1:port, and
+// makes per-project /etc/resolver files the way they are set up.
+func (r *Reconciler) EnableDNS(d *domains.DNS, port int) {
+	r.dns, r.dnsPort, r.resolverDir = d, port, domains.ResolverDir
+}
+
+// DNSEnabled reports whether local domains are set up through resolver files.
+func (r *Reconciler) DNSEnabled() bool { return r.dns != nil }
 
 // NewReconciler builds a Reconciler. Routing starts disabled; the first
 // successful Sync enables it.
@@ -125,12 +144,59 @@ func (r *Reconciler) Sync() error {
 	if r.enabled.CompareAndSwap(false, true) {
 		log.Printf("proxy: reachable — routing enabled (%d routes)", len(routes))
 	}
+	if r.dns != nil {
+		r.dns.SetNames(hostnames)
+	}
 	if r.ManageHosts {
-		if err := domains.SyncHosts(r.hostsPath, hostnames); err != nil {
-			log.Printf("hosts sync (%s) failed: %v — use the dashboard button or add entries manually", r.hostsPath, err)
+		msg := ""
+		if err := domains.SyncHosts(r.hostsPath, r.uncovered(hostnames)); err != nil {
+			msg = err.Error()
 		}
+		if msg != "" && msg != r.hostsErr {
+			log.Printf("hosts sync (%s) failed: %s — the project page offers the one-time fix", r.hostsPath, msg)
+		}
+		r.hostsErr = msg
 	}
 	return nil
+}
+
+// uncovered drops the hostnames a resolver file already sends to xdev's DNS.
+func (r *Reconciler) uncovered(hosts []string) []string {
+	if r.dns == nil {
+		return hosts
+	}
+	var out []string
+	for _, h := range hosts {
+		if !domains.Covered(r.resolverDir, r.dnsPort, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// Zones are the resolver domains that cover hosts: each local project's base
+// domain, so one file serves every app the project will ever have.
+func (r *Reconciler) Zones(hosts []string) []string {
+	var bases []string
+	if projects, err := r.store.ListProjects(); err == nil {
+		for _, p := range projects {
+			// Only local projects: a zone answers *every* name under it, which is
+			// right for a .test or .local project and wrong for a real domain.
+			if p.Environment == "local" && p.BaseDomain != "" {
+				bases = append(bases, p.BaseDomain)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, h := range hosts {
+		if z := domains.Zone(h, bases); !seen[z] {
+			seen[z] = true
+			out = append(out, z)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // endpointRoutes publishes the deploy endpoints of every app that has one, on
@@ -208,15 +274,24 @@ func (r *Reconciler) localHosts() []string {
 	return hosts
 }
 
-// MissingHosts filters candidates to those not currently in the hosts file.
+// MissingHosts filters candidates to those that resolve neither through a
+// resolver file nor the hosts file.
 func (r *Reconciler) MissingHosts(candidates []string) []string {
-	return domains.MissingFromHosts(r.hostsPath, candidates)
+	return domains.MissingFromHosts(r.hostsPath, r.uncovered(candidates))
 }
 
-// WriteHostsElevated writes every local hostname into the hosts file, prompting
-// for admin rights via the OS when xdev can't write it directly.
+// WriteHostsElevated makes every local hostname resolve, prompting for admin
+// rights via the OS when xdev can't write the files itself: one resolver file
+// per local project domain where DNS is enabled (macOS), else the hosts file.
 func (r *Reconciler) WriteHostsElevated() error {
 	hosts := r.localHosts()
+	if r.dns != nil {
+		if err := domains.WriteResolversElevated(r.dnsPort, r.Zones(hosts)); err != nil {
+			return err
+		}
+		r.hostsErr = ""
+		return nil
+	}
 	if err := domains.SyncHosts(r.hostsPath, hosts); err == nil {
 		return nil // xdev could write it directly (running as root)
 	}

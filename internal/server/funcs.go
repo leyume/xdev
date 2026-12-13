@@ -6,13 +6,73 @@ import (
 	"html/template"
 	"strconv"
 	"strings"
+	"time"
 
+	"xdev/internal/apps"
 	"xdev/internal/store"
 )
+
+// healthOf answers the status funcs below; New points it at the app service.
+// Nil (a template test) means "nothing observed", so a stored status shows as is.
+var healthOf func(id int64) apps.Health
+
+// busyOf says what is being done to an app right now ("starting"/"stopping");
+// New points it at the app service.
+var busyOf func(id int64) string
+
+// observed is what an app's status dot shows: its stored status, unless the app
+// should be running and the status watcher saw something short of up.
+func observed(a store.App) (state, detail string) {
+	if busyOf != nil {
+		if doing := busyOf(a.ID); doing != "" {
+			return doing, ""
+		}
+	}
+	if a.Status != store.AppRunning || healthOf == nil {
+		return a.Status, ""
+	}
+	switch h := healthOf(a.ID); h.State {
+	case apps.HealthStarting, apps.HealthUnreachable, apps.HealthDegraded:
+		return h.State, h.Detail
+	}
+	return a.Status, ""
+}
+
+// localTime shows a stored UTC timestamp ("2006-01-02 15:04:05" or RFC 3339)
+// in this server's time zone, the way the Activity page does. Anything else is
+// returned untouched.
+func localTime(ts string) string {
+	for _, layout := range []string{"2006-01-02 15:04:05", time.RFC3339} {
+		if t, err := time.ParseInLocation(layout, ts, time.UTC); err == nil {
+			return t.Local().Format("2006-01-02 15:04:05")
+		}
+	}
+	return ts
+}
 
 // tmplFuncs are small formatting helpers available to all templates.
 func tmplFuncs() template.FuncMap {
 	return template.FuncMap{
+		// statusClass / statusTitle render an app's status dot and its tooltip
+		// from what is observed, not only what was last asked for (see observed).
+		"statusClass": func(a store.App) string { st, _ := observed(a); return st },
+		"statusTitle": func(a store.App) string {
+			st, detail := observed(a)
+			if detail != "" {
+				return st + " — " + detail
+			}
+			return st
+		},
+		"localTime": localTime,
+		// portSuffix is ":<port>" for a non-default HTTPS port, "" for 443.
+		"portSuffix": func(port int) string {
+			if port == 0 || port == 443 {
+				return ""
+			}
+			return ":" + strconv.Itoa(port)
+		},
+		// asset is a static file's versioned URL (assets.go).
+		"asset": asset,
 		// mib converts a byte count to whole mebibytes.
 		"mib": func(b int64) int64 { return b / 1024 / 1024 },
 		// cores turns a per-container CPU percent (100 = one core) into cores.

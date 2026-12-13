@@ -35,6 +35,7 @@ type job struct {
 	done     bool
 	err      string
 	redirect string
+	result   string // what the work ended in, for the client (an app's new status)
 	touched  time.Time
 }
 
@@ -76,7 +77,7 @@ func (j *job) snapshot() map[string]any {
 		})
 	}
 	return map[string]any{
-		"steps": steps, "done": j.done, "error": j.err, "redirect": j.redirect,
+		"steps": steps, "done": j.done, "error": j.err, "redirect": j.redirect, "result": j.result,
 	}
 }
 

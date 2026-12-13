@@ -98,3 +98,10 @@ func Load(dataDir, projectsDir, addr, publicHost string) (Config, error) {
 	}
 	return cfg, nil
 }
+
+// Setting is one XDEV_* value this process started with, for the
+// Configuration page: what it is and where it came from (a flag, the
+// environment — which is where a service's xdev.env lands — or the default).
+type Setting struct {
+	Key, Value, Source string
+}

@@ -75,7 +75,7 @@ func laravelImage(ctx context.Context, engine runtime.Engine, env string) (image
 // It runs on every Start, not just Create, so an app left empty by a failed
 // create recovers on the next start instead of staying wedged.
 func (s *Service) ensureLaravelBootstrap(ctx context.Context, app store.App, proj store.Project) error {
-	if app.Type != "laravel" || app.ComposePath == "" {
+	if !app.IsLaravel() || app.ComposePath == "" {
 		return nil
 	}
 	// _/compose.yml -> the app dir that holds it, whose app/ is the code mount.
@@ -176,7 +176,7 @@ func (s *Service) codeDir(app store.App) string {
 // repository attached to one would be cloned and then never looked at again.
 func canDeployFromGit(appType string) bool {
 	switch appType {
-	case store.TypeStatic, store.TypeGo, store.TypeBinary, "laravel":
+	case store.TypeStatic, store.TypeGo, store.TypeBinary, store.TypeLaravel:
 		return true
 	}
 	return false

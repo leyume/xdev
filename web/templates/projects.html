@@ -57,7 +57,7 @@
     <div class="project-card-apps">
       {{range .Apps}}
       <div class="project-card-app">
-        <span class="status {{.Status}}"></span>
+        <span class="status {{statusClass .}}" title="{{statusTitle .}}"></span>
         <strong class="small">{{.Name}}</strong>
         <span class="chip">{{.Type}}</span>
         <span class="spacer"></span>

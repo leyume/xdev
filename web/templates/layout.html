@@ -4,9 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}}</title>
-  {{template "tw_source" .}}
-  <script src="/static/tailwind.js"></script>
-  <script src="/static/alpine.min.js" defer></script>
+  {{/* Before the stylesheet paints, so a light-mode page never flashes dark. */}}
+  <script>
+    (function () {
+      var t; try { t = localStorage.getItem('xdev.theme') } catch (e) {}
+      document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    })();
+    function toggleTheme() {
+      var t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+      try { localStorage.setItem('xdev.theme', t) } catch (e) {}
+    }
+    // A theme colour for scripts that paint (charts): read when drawn.
+    function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  </script>
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+  <script src="{{asset "alpine.min.js"}}" defer></script>
   <script>
     // Client-side nav chrome: switch topbar<->sidebar with a slide, no reload.
     // Seeded from the server-read cookie so a hard reload matches; the toggle
@@ -46,7 +59,7 @@
       if (e.defaultPrevented) return; // the confirm above was declined
       var f = e.target;
       var act = f.getAttribute && f.getAttribute('action');
-      if (!act || !/^\/apps\/\d+\/(start|stop|delete|port)$/.test(act)) return;
+      if (!act || !/^\/apps\/\d+\/(start|stop|restart|delete|port)$/.test(act)) return;
       e.preventDefault();
       // The port pop-up's form lives outside the app's card; it names the app.
       var host = f.dataset.portApp
@@ -61,6 +74,7 @@
         if (!host) return;
         host.dataset.status = status;
         host.querySelectorAll('.status').forEach(function (el) { el.className = 'status ' + status; });
+        host.querySelectorAll('.status-word').forEach(function (el) { el.textContent = status; });
         host.querySelectorAll('.status-label').forEach(function (el) {
           el.className = 'status-label ' + status;
           if (el.lastChild) el.lastChild.textContent = status;
@@ -93,10 +107,45 @@
           // card where there is one; the row is its own host on the dashboard.
           if (d.status === 'deleted') { if (host) (host.closest('.app-card') || host).remove(); return; }
           paint(d.status);
+          // A container app's start/stop runs in the background (202 + job):
+          // show it as starting/stopping and follow the job to its end.
+          if (d.job) { followJob(d.job, paint, idle); return; }
           idle();
         })
         .catch(function () { f.submit(); }); // native POST -> server error banner
     }, true);
+
+    // followJob polls a background start/stop until it ends, then paints the
+    // app's real status — or error, with the reason in a toast.
+    function followJob(id, paint, idle) {
+      var tick = function () {
+        fetch('/jobs/' + id, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+          .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+          .then(function (j) {
+            if (!j.done) { setTimeout(tick, 1500); return; }
+            paint(j.result || (j.error ? 'error' : 'running'));
+            idle();
+            if (j.error) xdevToast(j.error, true);
+          })
+          .catch(function () { idle(); location.reload(); });
+      };
+      setTimeout(tick, 1000);
+    }
+    // xdevToast shows a corner message like the server-rendered flash.
+    function xdevToast(msg, bad) {
+      var t = document.createElement('div');
+      t.className = 'toast' + (bad ? ' bad' : '');
+      t.setAttribute('role', bad ? 'alert' : 'status');
+      var p = document.createElement('span');
+      p.textContent = msg;
+      p.style.whiteSpace = 'pre-wrap';
+      var x = document.createElement('button');
+      x.className = 'link iconbtn'; x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '×';
+      x.onclick = function () { t.remove(); };
+      t.appendChild(p); t.appendChild(x);
+      document.body.appendChild(t);
+      if (!bad) setTimeout(function () { t.remove(); }, 4000);
+    }
 
     // Copy the value beside any [data-copy] button (see the .copy-row markup in
     // partials.html). Delegated from the document so it also covers fields that
@@ -165,10 +214,13 @@
     /* Moving between pages (tabs, paging, the sidebar) crossfades the content
        instead of blanking it; the sidebar and header, unchanged, stay put.
        Same-origin cross-document view transitions; browsers without them just
-       navigate as before. Plain CSS here, outside the Tailwind block. */
+       navigate as before. */
     @media (prefers-reduced-motion: no-preference) {
       @view-transition { navigation: auto; }
       main.container { view-transition-name: page; }
+      /* The name makes <main> a stacking context, which would keep a chart
+         filling the window (.is-expanded) under the sticky topbar. */
+      main.container:has(.is-expanded) { view-transition-name: none; }
       ::view-transition-old(page), ::view-transition-new(page) { animation-duration: .18s; }
       ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
     }
@@ -202,6 +254,7 @@
     </div>
     <div class="sidenav-foot">
       <button class="link small" type="button" @click="set('topbar')" title="Switch to topbar">{{template "icon_topbar" .}}Switch</button>
+      <button class="link small" type="button" onclick="toggleTheme()" title="Light / dark mode" aria-label="Toggle light and dark mode">{{template "icon_sun" .}}{{template "icon_moon" .}}Theme</button>
       <form method="post" action="/logout" class="inline">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <button class="link small" type="submit">{{template "icon_logout" .}}Log out</button>
@@ -221,17 +274,18 @@
         <a class="navlink{{if hasPrefix .Path "/events"}} active{{end}}" href="/events">{{template "icon_activity" .}}Activity</a>
         <a class="navlink{{if hasPrefix .Path "/admins"}} active{{end}}" href="/admins">{{template "icon_admins" .}}Admins</a>
         <a class="navlink{{if hasPrefix .Path "/settings"}} active{{end}}" href="/settings/env">{{template "icon_settings" .}}Configuration</a>
-        <span class="spacer"></span>
-        {{template "topbar_search" .}}
-        <div class="topbar-actions">
+      </nav>
+      {{/* Outside the nav, so on a phone the links scroll and these stay put. */}}
+      {{template "topbar_search" .}}
+      <div class="topbar-actions">
           <div class="avatar">{{initials .User.Email}}</div>
+          <button class="link iconbtn" type="button" onclick="toggleTheme()" title="Light / dark mode" aria-label="Toggle light and dark mode">{{template "icon_sun" .}}{{template "icon_moon" .}}</button>
           <button class="link iconbtn" type="button" @click="set('sidebar')" title="Switch to sidebar" aria-label="Switch to sidebar">{{template "icon_sidebar" .}}</button>
           <form method="post" action="/logout" class="inline">
             <input type="hidden" name="csrf_token" value="{{.CSRF}}">
             <button class="link iconbtn" type="submit" title="Log out" aria-label="Log out">{{template "icon_logout" .}}</button>
           </form>
-        </div>
-      </nav>
+      </div>
     </header>
     <main class="container">
       {{block "content" .}}{{end}}

@@ -159,3 +159,17 @@ func TestNgxCertFor(t *testing.T) {
 		}
 	}
 }
+
+// TestNgxMount finds ngx's store by where it is mounted, whatever the container
+// and volume are called.
+func TestNgxMount(t *testing.T) {
+	out := "/db|/var/lib/mysql=/var/lib/kiri/volumes/db/_data\n" +
+		"/xdev-ngx|/Users=/Users|/var/cache/nginx/acme=/var/lib/kiri/volumes/ngx_acme/_data|/etc/ngx=/x/etc\n"
+	name, src := ngxMount(out)
+	if name != "xdev-ngx" || src != "/var/lib/kiri/volumes/ngx_acme/_data" {
+		t.Errorf("ngxMount = %q, %q", name, src)
+	}
+	if name, _ := ngxMount("/web|/srv=/srv\n"); name != "" {
+		t.Errorf("no ngx container: got %q", name)
+	}
+}

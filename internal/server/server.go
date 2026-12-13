@@ -7,9 +7,9 @@ package server
 import (
 	"bytes"
 	"html/template"
-	"io/fs"
 	"log"
 	"net/http"
+	"strings"
 
 	"xdev/internal/apps"
 	"xdev/internal/auth"
@@ -36,11 +36,19 @@ type Server struct {
 	// jobs tracks long creates so the add-app dialog can show their progress
 	// instead of a spinner. In memory only — see jobs.go.
 	jobs jobs
+	// settings is every XDEV_* value in effect, for the Configuration page.
+	settings []config.Setting
 }
+
+// SetSettings hands the Configuration page the settings this process runs with.
+func (s *Server) SetSettings(list []config.Setting) { s.settings = list }
 
 // New builds the server, parses templates, and registers routes.
 func New(st *store.Store, authsvc *auth.Service, engine *runtime.Selector, cfg config.Config, projSvc *projects.Service, appSvc *apps.Service, recon *platform.Reconciler, httpsPort int) (*Server, error) {
 	s := &Server{store: st, auth: authsvc, engine: engine, cfg: cfg, projects: projSvc, apps: appSvc, reconciler: recon, httpsPort: httpsPort}
+	if appSvc != nil {
+		healthOf, busyOf = appSvc.Health, appSvc.Busy
+	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -49,18 +57,18 @@ func New(st *store.Store, authsvc *auth.Service, engine *runtime.Selector, cfg c
 }
 
 // Handler returns the root HTTP handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return gzipped(s.mux) }
 
 // parseTemplates builds one template set per page, each combined with the
 // shared layout so {{block "content"}} resolves per page.
 func (s *Server) parseTemplates() error {
-	pages := []string{"setup", "login", "dashboard", "projects", "project_new", "project", "app_metrics",
+	pages := []string{"setup", "login", "dashboard", "projects", "project_new", "project",
 		"app_logs", "app_env", "app_backups", "app_settings", "events", "admins", "database", "database_detail",
-		"wordpress", "settings_env"}
+		"wordpress", "settings_env", "notfound"}
 	s.tmpl = make(map[string]*template.Template, len(pages))
 	for _, p := range pages {
 		t, err := template.New(p).Funcs(tmplFuncs()).ParseFS(web.TemplatesFS,
-			"templates/layout.html", "templates/partials.html", "templates/twstyles.html", "templates/"+p+".html")
+			"templates/layout.html", "templates/partials.html", "templates/"+p+".html")
 		if err != nil {
 			return err
 		}
@@ -74,8 +82,7 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 
 	// Static assets straight from the embedded FS.
-	staticFS, _ := fs.Sub(web.StaticFS, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	mux.Handle("GET /static/", staticHandler())
 
 	// First-run admin setup.
 	mux.HandleFunc("GET /setup", s.handleSetupForm)
@@ -140,6 +147,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /apps/{id}/start", s.auth.RequireAuth(s.handleAppStart))
 	mux.HandleFunc("POST /apps/{id}/port", s.auth.RequireAuth(s.handleAppPort))
 	mux.HandleFunc("POST /apps/{id}/stop", s.auth.RequireAuth(s.handleAppStop))
+	mux.HandleFunc("POST /apps/{id}/restart", s.auth.RequireAuth(s.handleAppRestart))
 	mux.HandleFunc("POST /apps/{id}/delete", s.auth.RequireAuth(s.handleAppDelete))
 
 	// App metrics.
@@ -153,6 +161,9 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /apps/{id}/logs/clear", s.auth.RequireAuth(s.handleAppLogsClear))
 	mux.HandleFunc("GET /apps/{id}/env", s.auth.RequireAuth(s.handleAppEnvForm))
 	mux.HandleFunc("POST /apps/{id}/env", s.auth.RequireAuth(s.handleAppEnvSave))
+	// An app's page: its overview, logs, env, backups and settings in one place.
+	// /settings is the same page (older links and bookmarks).
+	mux.HandleFunc("GET /apps/{id}", s.auth.RequireAuth(s.handleAppSettingsForm))
 	mux.HandleFunc("GET /apps/{id}/settings", s.auth.RequireAuth(s.handleAppSettingsForm))
 	mux.HandleFunc("POST /apps/{id}/settings", s.auth.RequireAuth(s.handleAppSettingsSave))
 	mux.HandleFunc("POST /apps/{id}/backup", s.auth.RequireAuth(s.handleAppBackupCreate))
@@ -237,6 +248,11 @@ func (s *Server) renderFragment(w http.ResponseWriter, page, name string, data v
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, data viewData) {
+	s.renderCode(w, r, http.StatusOK, page, data)
+}
+
+// renderCode is render with a status other than 200.
+func (s *Server) renderCode(w http.ResponseWriter, r *http.Request, code int, page string, data viewData) {
 	if data == nil {
 		data = viewData{}
 	}
@@ -275,13 +291,22 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, dat
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
 	buf.WriteTo(w)
 }
 
 // proxyEnabled reports whether Caddy routing is active (controls whether the UI
 // shows https site URLs).
-// handleNotFound answers for any path no route claimed.
+// handleNotFound answers for any path no route claimed. A person who followed
+// a stale link gets a page with the navigation (after signing in, like any
+// page); a script or a fetch that asked for JSON gets an error it can read.
 func (s *Server) handleNotFound(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && !wantsJSON(r) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		s.auth.RequireAuth(func(w http.ResponseWriter, r *http.Request) {
+			s.renderCode(w, r, http.StatusNotFound, "notfound", viewData{"Title": "Not found · xdev", "Missing": r.URL.Path})
+		})(w, r)
+		return
+	}
 	writeProblem(w, r, "no such endpoint: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
 }
 

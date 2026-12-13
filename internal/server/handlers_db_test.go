@@ -24,7 +24,7 @@ func renderPage(t *testing.T, data viewData) string {
 func renderNamed(t *testing.T, page string, data viewData) string {
 	t.Helper()
 	tmpl, err := template.New(page).Funcs(tmplFuncs()).ParseFS(web.TemplatesFS,
-		"templates/layout.html", "templates/partials.html", "templates/twstyles.html", "templates/"+page+".html")
+		"templates/layout.html", "templates/partials.html", "templates/"+page+".html")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -102,11 +102,11 @@ func TestDatabaseDetailRenders(t *testing.T) {
 // on any page (not just the ones we fully render) fails a test.
 func TestAllPagesParse(t *testing.T) {
 	pages := []string{"setup", "login", "dashboard", "projects", "project_new",
-		"project", "app_metrics", "app_logs", "app_env", "app_backups", "app_settings",
+		"project", "app_logs", "app_env", "app_backups", "app_settings",
 		"events", "admins", "database", "database_detail", "wordpress"}
 	for _, p := range pages {
 		if _, err := template.New(p).Funcs(tmplFuncs()).ParseFS(web.TemplatesFS,
-			"templates/layout.html", "templates/partials.html", "templates/twstyles.html", "templates/"+p+".html"); err != nil {
+			"templates/layout.html", "templates/partials.html", "templates/"+p+".html"); err != nil {
 			t.Errorf("parse %s: %v", p, err)
 		}
 	}

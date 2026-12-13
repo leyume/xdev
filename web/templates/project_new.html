@@ -9,7 +9,7 @@
   <form method="post" action="/projects">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <label>Project name
-      <input type="text" name="name" required autofocus value="{{.Name}}" placeholder="e.g. bizepp">
+      <input type="text" name="name" required autofocus value="{{.Name}}" placeholder="e.g. shop">
     </label>
     <label>Environment
       <select name="environment">
@@ -18,7 +18,7 @@
       </select>
     </label>
     <label>Base domain <span class="muted">(optional — defaults to &lt;slug&gt;.localhost)</span>
-      <input type="text" name="base_domain" value="{{.BaseDomain}}" placeholder="bizepp.localhost">
+      <input type="text" name="base_domain" value="{{.BaseDomain}}" placeholder="shop.localhost">
     </label>
     <p class="muted small">
       <code>.localhost</code> domains resolve in the browser automatically (no setup).

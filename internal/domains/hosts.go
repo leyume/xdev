@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -85,6 +86,20 @@ func hostPresent(content, host string) bool {
 // prompt (osascript on macOS, pkexec on Linux). Used when xdev itself can't
 // write the hosts file (i.e. it isn't running as root).
 func SyncHostsElevated(path string, hostnames []string) error {
+	return elevate(append([]string{"write-hosts", path}, hostnames...))
+}
+
+// WriteResolversElevated writes /etc/resolver files for zones through the same
+// prompt, via `xdev write-resolver`. macOS only: elsewhere it is an error.
+func WriteResolversElevated(port int, zones []string) error {
+	if runtime.GOOS != "darwin" {
+		return fmt.Errorf("per-domain resolver files are a macOS feature")
+	}
+	return elevate(append([]string{"write-resolver", strconv.Itoa(port)}, zones...))
+}
+
+// elevate runs this binary with args as root behind the OS's password prompt.
+func elevate(args []string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
@@ -93,9 +108,9 @@ func SyncHostsElevated(path string, hostnames []string) error {
 	case "darwin":
 		// Build the shell command (single-quoted, safe for our validated
 		// hostnames + a normal filesystem path), then escape for AppleScript.
-		shellCmd := shQuote(self) + " write-hosts " + shQuote(path)
-		for _, h := range hostnames {
-			shellCmd += " " + shQuote(h)
+		shellCmd := shQuote(self)
+		for _, a := range args {
+			shellCmd += " " + shQuote(a)
 		}
 		script := `do shell script "` + appleScriptEscape(shellCmd) + `" with administrator privileges`
 		if out, err := exec.Command("osascript", "-e", script).CombinedOutput(); err != nil {
@@ -104,14 +119,12 @@ func SyncHostsElevated(path string, hostnames []string) error {
 		return nil
 	default:
 		if _, e := exec.LookPath("pkexec"); e == nil {
-			args := append([]string{self, "write-hosts", path}, hostnames...)
-			if out, err := exec.Command("pkexec", args...).CombinedOutput(); err != nil {
+			if out, err := exec.Command("pkexec", append([]string{self}, args...)...).CombinedOutput(); err != nil {
 				return fmt.Errorf("pkexec failed: %v: %s", err, strings.TrimSpace(string(out)))
 			}
 			return nil
 		}
-		return fmt.Errorf("no GUI elevation available; run manually: sudo %s write-hosts %s %s",
-			self, path, strings.Join(hostnames, " "))
+		return fmt.Errorf("no GUI elevation available; run manually: sudo %s %s", self, strings.Join(args, " "))
 	}
 }
 

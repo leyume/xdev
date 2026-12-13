@@ -44,7 +44,7 @@ const (
 // CanToggleRail reports whether an app has switchable webmail: a mail app
 // with a compose file.
 func CanToggleRail(app store.App) bool {
-	return app.Type == "mail" && app.ComposePath != ""
+	return app.IsMail() && app.ComposePath != ""
 }
 
 // railPortRE matches a published port line of the rail block: - "20031:8080",

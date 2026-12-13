@@ -10,7 +10,32 @@
 
 {{template "flash" .}}
 
-{{if .File}}
+<div class="card env-effective">
+  <div class="card-head">
+    <h3>In effect</h3>
+    <span class="chip">since this service started</span>
+  </div>
+  {{if .Settings}}
+  <table class="table env-table">
+    <thead><tr><th>Setting</th><th>Value</th><th>From</th></tr></thead>
+    <tbody>
+    {{range .Settings}}
+      <tr>
+        <td class="mono">{{.Key}}</td>
+        <td class="mono">{{if .Value}}{{.Value}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td><span class="chip{{if eq .Source "default"}} muted{{end}}">{{.Source}}</span></td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted small" style="margin:0">Not available for this process.</p>
+  {{end}}
+</div>
+
+{{if not .File}}
+<p class="muted small">No <code>xdev.env</code> on this machine — this instance takes its settings from its flags and environment, listed above. The installer writes one for a service install; set <code>XDEV_ENV_FILE</code> if yours lives elsewhere.</p>
+{{else}}
 <div class="row-16-10 env-row">
   <div class="card">
     <div class="card-head">
@@ -36,7 +61,7 @@
     <p class="muted small" style="margin:0 0 12px">xdev can't write this file as the user it runs as, so it is shown read-only.</p>
     <pre class="env-editor"><code>{{.Content}}</code></pre>
     {{else}}
-    <p class="muted small" style="margin:0">xdev can't read this file as the user it runs as. Give it read access (for example <code>chmod o+r</code> or group ownership) to see it here.</p>
+    <p class="muted small" style="margin:0">xdev can't read this file as the user it runs as ({{.ReadErr}}). Give it read access (for example <code>chmod o+r</code> or group ownership) to see it here — or ignore it if this instance isn't started from it; what is in effect is listed above.</p>
     {{end}}
   </div>
 

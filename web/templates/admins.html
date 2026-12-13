@@ -21,7 +21,7 @@
       <span class="avatar" aria-hidden="true">{{printf "%.1s" .Email}}</span>
       <span class="row-main">
         <span class="row-name">{{.Email}}{{if $me}} <span class="chip">You</span>{{end}}</span>
-        <span class="muted small" title="{{.CreatedAt}}">Added {{printf "%.10s" .CreatedAt}}</span>
+        <span class="muted small" title="{{localTime .CreatedAt}}">Added {{printf "%.10s" (localTime .CreatedAt)}}</span>
       </span>
       <span class="row-acts">
         <button type="button" class="iconbtn tip" data-tip="Reset password" aria-label="Reset password for {{.Email}}"

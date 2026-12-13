@@ -252,7 +252,7 @@ func (s *Store) ProxyRoutes() ([]RouteInfo, error) {
 		}
 		r.Local = isLocal == 1
 		switch {
-		case domainPort > 0 && appType == "mail" && firstSvc:
+		case domainPort > 0 && appType == TypeMail && firstSvc:
 			// Stalwart's admin console — a mail app's first service domain —
 			// serves over HTTPS (self-signed) on its own port; the proxy goes to
 			// it over TLS with verification skipped (loopback). Later ones (Rail
