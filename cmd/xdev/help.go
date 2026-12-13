@@ -34,6 +34,7 @@ func printUsage(fs *flag.FlagSet) {
 	fmt.Fprintln(out, "  doctor                       preflight/health check (engine, caddy, ports, data dir, admin)")
 	fmt.Fprintln(out, "  create-admin <email>         add an admin, or --reset its password (idempotent)")
 	fmt.Fprintln(out, "  write-hosts <file> [host…]   rewrite the managed hosts-file block (used internally)")
+	fmt.Fprintln(out, "  write-resolver <port> [dom…] point /etc/resolver/<dom> at xdev's local DNS (used internally, macOS)")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Flags (each also reads an XDEV_* env var; explicit flag > env > default):")
 	printFlagGroup(fs, "Core", "data", "projects", "addr", "secure")

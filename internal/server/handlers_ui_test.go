@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"xdev/web"
 
 	apps2 "xdev/internal/apps"
 	"xdev/internal/gitsrc"
@@ -86,9 +87,12 @@ func inCopyRow(html, value string) bool {
 // have to scroll sideways to read: the stylesheet gives every textarea the full
 // width, not only the .code ones the compose editor uses.
 func TestReadOnlyTextareasAreFullWidth(t *testing.T) {
-	out := renderSettings(t, gitApp(), appSettingsForm{Name: "web", Domain: "web.demo.test"}, gitViewData())
+	css, err := web.StaticFS.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
 	rule := regexp.MustCompile(`(?m)^input, select, textarea \{`)
-	if !rule.MatchString(out) {
+	if !rule.Match(css) {
 		t.Error("the width rule still names textarea.code only, so .mono textareas render at their default 20 columns")
 	}
 }
@@ -290,4 +294,15 @@ func TestSettingsShowsPHPServerCard(t *testing.T) {
 	if strings.Contains(hidden, "/apps/1/server") {
 		t.Error("a static app was offered a PHP server switch")
 	}
+}
+
+// appCSS is the stylesheet every page links (web/static/app.css): style rules
+// are asserted on it, not on a rendered page, now that pages no longer inline it.
+func appCSS(t *testing.T) string {
+	t.Helper()
+	b, err := web.StaticFS.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

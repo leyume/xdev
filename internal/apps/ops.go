@@ -117,7 +117,7 @@ func (s *Service) envPath(id int64) (string, error) {
 		return filepath.Join(s.appDir(app), ".env"), nil
 	}
 	// mail: _/.env holds the published ports (MAIL_*_PORT) compose substitutes.
-	if app.IsCompose() || app.Type == "mail" || app.IsBinaryContainer() {
+	if app.IsCompose() || app.IsMail() || app.IsBinaryContainer() {
 		return filepath.Join(s.appDir(app), "_", ".env"), nil
 	}
 	if mounted := filepath.Join(s.appDir(app), "_", "laravel.env"); exists(mounted) {
@@ -184,7 +184,7 @@ func (s *Service) WriteEnv(id int64, content string) error {
 	// nothing until that cache is dropped — the edit appears to have been
 	// ignored. Best-effort: the app may be stopped, which is fine, since a
 	// stopped app rebuilds its caches when it next deploys.
-	if app, err := s.store.AppByID(id); err == nil && app.Type == "laravel" {
+	if app, err := s.store.AppByID(id); err == nil && app.IsLaravel() {
 		go func() {
 			if _, _, err := s.RunContainerAction(id, "config-clear"); err != nil {
 				log.Printf("clear config cache for app %d after .env change: %v", id, err)

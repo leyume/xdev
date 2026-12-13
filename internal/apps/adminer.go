@@ -49,7 +49,7 @@ const (
 // Only Laravel: it is the only type that bundles Adminer, and the other type
 // with a secondary UI (mail) needs its admin console to be administered at all.
 func CanToggleAdminer(app store.App) bool {
-	return app.Type == "laravel" && app.ComposePath != ""
+	return app.IsLaravel() && app.ComposePath != ""
 }
 
 // SetAdminer adds or removes the Adminer service and its hostname. It returns

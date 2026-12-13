@@ -196,7 +196,7 @@ func (s *Service) dedicatedEngine(app store.App) runtime.Engine {
 
 // dedicatedDBName is the schema the app's compose template creates.
 func dedicatedDBName(a store.App) string {
-	if a.Type == "wordpress" {
+	if a.IsWordPress() {
 		return "wordpress"
 	}
 	return "laravel"

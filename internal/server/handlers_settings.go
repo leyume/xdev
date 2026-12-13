@@ -24,14 +24,16 @@ func (s *Server) handleEnvSettings(w http.ResponseWriter, r *http.Request) {
 		"Msg":     r.URL.Query().Get("msg"),
 		"Err":     r.URL.Query().Get("err"),
 		"DataDir": s.cfg.DataDir,
+		// What is actually in effect, whatever set it: the file below only
+		// matters when the service was started from it.
+		"Settings": s.settings,
 	}
-	switch {
-	case path == "":
-		data["Err"] = "No xdev.env found. It's written by the installer; set XDEV_ENV_FILE if yours lives elsewhere."
-	default:
+	// A missing or unreadable file is a fact about this install, not an error:
+	// an instance started with flags or an environment has none to show.
+	if path != "" {
 		b, err := os.ReadFile(path)
 		if err != nil {
-			data["Err"] = "Could not read " + path + ": " + err.Error()
+			data["ReadErr"] = err.Error()
 		} else {
 			data["Content"] = string(b)
 			data["Readable"] = true

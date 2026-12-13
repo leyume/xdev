@@ -183,7 +183,7 @@ func TestReorderConfirmsItSaved(t *testing.T) {
 // html/template strips CSS comments in a <style> context, so they never reach
 // the page.
 func TestDragHandleStaysVisibleOnTheWayToIt(t *testing.T) {
-	css := renderProject(t, twoApps())
+	css := appCSS(t)
 
 	if !strings.Contains(css, ".app-card::before") {
 		t.Fatal("no hover extension across the gutter — the handle fades as the cursor approaches it")

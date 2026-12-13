@@ -405,8 +405,13 @@ func (s *Server) handleSetEngine(w http.ResponseWriter, r *http.Request) {
 // the OS prompt if needed. Returns to the page the button was clicked from.
 func (s *Server) handleHostsSync(w http.ResponseWriter, r *http.Request) {
 	msg := "Local domains added to your hosts file."
+	if s.reconciler.DNSEnabled() {
+		msg = "Local DNS is set up — these domains resolve now, and so will apps you add to them."
+	}
 	if err := s.reconciler.WriteHostsElevated(); err != nil {
-		msg = "Could not update hosts file: " + firstLine(err.Error())
+		msg = "Could not set up local domains: " + firstLine(err.Error())
+	} else {
+		s.reconcile()
 	}
 	ref := r.Header.Get("Referer")
 	if ref == "" {

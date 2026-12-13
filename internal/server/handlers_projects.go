@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"xdev/internal/apps"
+	"xdev/internal/platform"
 	"xdev/internal/projects"
 	"xdev/internal/store"
 	"xdev/internal/templates"
@@ -55,6 +56,14 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/projects/"+proj.Slug, http.StatusSeeOther)
 }
 
+// dnsZones is what the hosts banner offers to set up when local DNS is on.
+func dnsZones(r *platform.Reconciler, missing []string) []string {
+	if r == nil || len(missing) == 0 || !r.DNSEnabled() {
+		return nil
+	}
+	return r.Zones(missing)
+}
+
 // handleProjectDetail shows a project's apps and the new-app form.
 func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 	proj, err := s.store.ProjectBySlug(r.PathValue("slug"))
@@ -95,7 +104,7 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		if h := s.store.AppServiceDomain(a.ID); h != "" {
 			adminerDomains[a.ID] = h
 		}
-		if a.Type == "mail" {
+		if a.IsMail() {
 			w := s.apps.WebmailState(a)
 			own := []string{}
 			if a.Domain != "" {
@@ -171,8 +180,12 @@ func (s *Server) handleProjectDetail(w http.ResponseWriter, r *http.Request) {
 		"PortOnly":       reach.PortOnly(),
 		"PublicHost":     reach.Host(),
 		"NeedsHosts":     needsHosts,
-		"HostsMsg":       r.URL.Query().Get("hosts_msg"),
-		"ForwardApps":    s.forwardApps(store.App{}), // every app with a port: a new one has no id to leave out
+		// macOS with xdev's DNS: the one-time fix is a resolver file per project
+		// domain, which also covers every app added to it later.
+		"DNSZones":    dnsZones(s.reconciler, needsHosts),
+		"TrustHint":   s.trustHint(),
+		"HostsMsg":    r.URL.Query().Get("hosts_msg"),
+		"ForwardApps": s.forwardApps(store.App{}), // every app with a port: a new one has no id to leave out
 	})
 }
 
@@ -611,6 +624,48 @@ func (s *Server) writePortConflict(w http.ResponseWriter, app store.App, port in
 	})
 }
 
+// handleAppRestart stops and starts an app — what used to take a Stop, a
+// wait, and a Start (or a settings save with nothing changed).
+func (s *Server) handleAppRestart(w http.ResponseWriter, r *http.Request) {
+	s.appAction(w, r, "Restarted", func(id int64) error {
+		_ = s.apps.Stop(id)
+		return s.apps.Start(id)
+	})
+}
+
+// appActionJob runs a start, stop or restart in the background and answers 202
+// with the job to poll; the job's result is the app's status when it is done.
+func (s *Server) appActionJob(w http.ResponseWriter, app store.App, proj store.Project, verb string, fn func(int64) error) {
+	jid, j := s.jobs.start()
+	doing := map[string]string{"Started": "starting", "Stopped": "stopping", "Restarted": "starting"}[verb]
+	j.step(strings.ToUpper(doing[:1])+doing[1:]+" "+app.Name, "")
+	go func() {
+		err := fn(app.ID)
+		s.reconcile()
+		if err != nil {
+			s.store.AddEvent(proj.ID, app.ID, "warn", verb+" app "+app.Name+" failed: "+firstLine(err.Error()))
+			j.mu.Lock()
+			j.result = store.AppError
+			j.mu.Unlock()
+			j.finish(clampError(err.Error()), "")
+			return
+		}
+		s.store.AddEvent(proj.ID, app.ID, "info", verb+" app "+app.Name)
+		status := store.AppStopped
+		if fresh, err := s.store.AppByID(app.ID); err == nil {
+			status = fresh.Status
+		}
+		j.step(strings.ToUpper(doing[:1])+doing[1:]+" "+app.Name, "done")
+		j.mu.Lock()
+		j.result = status
+		j.mu.Unlock()
+		j.finish("", "")
+	}()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": doing, "job": jid})
+}
+
 func (s *Server) handleAppStop(w http.ResponseWriter, r *http.Request) {
 	s.appAction(w, r, "Stopped", s.apps.Stop)
 }
@@ -642,6 +697,14 @@ func (s *Server) appAction(w http.ResponseWriter, r *http.Request, verb string, 
 	}
 	target := "/projects/" + proj.Slug
 	asJSON := wantsJSON(r)
+	// A container app's start can pull images and build for minutes: answer at
+	// once with a job the page polls, showing the app as starting meanwhile,
+	// instead of holding the request (and the button's spinner) open. Host apps
+	// start in a moment and stay in-request, which keeps the busy-port pop-up.
+	if asJSON && !app.IsHostProc() && (verb == "Started" || verb == "Stopped" || verb == "Restarted") {
+		s.appActionJob(w, app, proj, verb, fn)
+		return
+	}
 	if err := fn(id); err != nil {
 		// A busy port, or any refusal of the port typed into the port pop-up,
 		// goes back to that pop-up rather than to an error page.

@@ -11,6 +11,8 @@ package apps
 // leaves the app exactly as it was — on disk, in the database, and in the proxy.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -408,4 +410,32 @@ func writeComposeEdit(path, body string) error {
 		_ = os.WriteFile(path+".bak", old, 0o644)
 	}
 	return os.WriteFile(path, []byte(body), 0o644)
+}
+
+// RuntimeFingerprint sums what a running app actually reads when it starts:
+// its process settings, and the compose file and .env files its containers are
+// built from. A settings save restarts the app only when this changes — a new
+// name, domain, forwarded path or upstream only moves routes, which the proxy
+// picks up live, so restarting for them was downtime for nothing.
+func (s *Service) RuntimeFingerprint(app store.App) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%s\x00", app.ServeMode, app.SourceDir,
+		app.BuildCmd, app.StartCmd, app.GitSubdir, app.Port, app.LaravelServer)
+	if app.IsMail() {
+		// A mail server loads the certificates for its hostnames at start.
+		fmt.Fprintf(h, "%s\x00", app.Domain)
+	}
+	files := []string{}
+	if app.ComposePath != "" {
+		files = append(files, app.ComposePath, filepath.Join(filepath.Dir(app.ComposePath), ".env"))
+	}
+	if dir := s.codeDir(app); dir != "" && !app.IsHostProc() {
+		files = append(files, filepath.Join(dir, ".env"))
+	}
+	for _, f := range files {
+		b, _ := os.ReadFile(f) // a missing file sums as empty, consistently
+		fmt.Fprintf(h, "%s\x00%d\x00", f, len(b))
+		h.Write(b)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

@@ -37,6 +37,13 @@ func (s *Store) ListEventsByProject(projectID int64, limit int) ([]Event, error)
 		projectID, limit))
 }
 
+// ListEventsByApp returns the most recent events for one app, newest first.
+func (s *Store) ListEventsByApp(appID int64, limit int) ([]Event, error) {
+	return scanEvents(s.db.Query(
+		`SELECT ts, level, message FROM events WHERE app_id = ? ORDER BY id DESC LIMIT ?`,
+		appID, limit))
+}
+
 // ClearEvents deletes the activity log — every row, or one project's when
 // projectID is non-zero. Returns how many rows went, which is what the page
 // says afterwards: "cleared" with no number reads the same whether it deleted
