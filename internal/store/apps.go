@@ -130,6 +130,10 @@ type App struct {
 	// meaningful for a git app that serves files from a RootDir.
 	KeepOnlyBuild bool
 
+	// UploadedBuild marks a served folder holding a build CI uploaded rather
+	// than one made here (migration 0022), which a start must not rebuild over.
+	UploadedBuild bool
+
 	// ForwardPaths are request paths on this app's domains that go to the app
 	// ForwardTo instead ("/api/*, /adm*"; a trailing * is a prefix), so a site
 	// served as files can have a shared app answer its dynamic parts. Off while
@@ -488,12 +492,18 @@ func (s *Store) SetDeployed(id int64, sha string) error {
 	return err
 }
 
+// SetUploadedBuild records whether an app's served folder is an uploaded build.
+func (s *Store) SetUploadedBuild(id int64, uploaded bool) error {
+	_, err := s.db.Exec(`UPDATE apps SET uploaded_build = ? WHERE id = ?`, uploaded, id)
+	return err
+}
+
 const appSelect = `SELECT id, project_id, name, slug, type, runtime, status, subdomain,
 	cpu_limit, mem_limit, port, compose_path,
 	serve_mode, root_dir, build_cmd, start_cmd, upstream, db_mode, wp_mode, source_dir,
 	git_url, git_ref, git_subdir, deployed_sha, deployed_at,
 	hook_id, hook_secret, push_token_hash, push_token_hint, skip_db_dump,
-	laravel_server, upstream_insecure, forward_paths, forward_to, position, db_name, keep_only_build, created_at, updated_at FROM apps`
+	laravel_server, upstream_insecure, forward_paths, forward_to, position, db_name, keep_only_build, uploaded_build, created_at, updated_at FROM apps`
 
 func (s *Store) scanApp(row *sql.Row) (App, error) {
 	var a App
@@ -502,7 +512,7 @@ func (s *Store) scanApp(row *sql.Row) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.UploadedBuild, &a.CreatedAt, &a.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return App{}, ErrNotFound
 	}
@@ -516,7 +526,7 @@ func scanAppRows(rows *sql.Rows) (App, error) {
 		&a.ServeMode, &a.RootDir, &a.BuildCmd, &a.StartCmd, &a.Upstream, &a.DBMode, &a.WPMode,
 		&a.SourceDir, &a.GitURL, &a.GitRef, &a.GitSubdir, &a.DeployedSHA, &a.DeployedAt,
 		&a.HookID, &a.HookSecret, &a.PushTokenHash, &a.PushTokenHint, &a.SkipDBDump,
-		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.CreatedAt, &a.UpdatedAt)
+		&a.LaravelServer, &a.UpstreamInsecure, &a.ForwardPaths, &a.ForwardTo, &a.Position, &a.DBName, &a.KeepOnlyBuild, &a.UploadedBuild, &a.CreatedAt, &a.UpdatedAt)
 	return a, err
 }
 

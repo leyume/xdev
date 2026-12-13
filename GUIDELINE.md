@@ -293,6 +293,8 @@ migration — add a new one.**
   when it is another app's ('' = its own). See §9.13.
 - `0021_keep_only_build.sql` — add `apps.keep_only_build`: a git app serving a
   folder deletes all but that folder, `.git` and `.env*` after each build. See §9.9.
+- `0022_uploaded_build.sql` — add `apps.uploaded_build`: the served folder is a
+  build CI uploaded, which a start must not rebuild over. See §9.10.
 
 **Tables** (see `0001_init.sql` for exact columns):
 
@@ -800,6 +802,14 @@ The rules about what may be replaced are in `pushTarget`, and they are the same
 promises as everywhere else: never a folder of the user's own, and never the
 directory holding a git checkout (set a *Folder to serve* first, so an upload
 replaces the build output rather than `.git`).
+
+**A start never rebuilds over an uploaded build** (`servesUploadedBuild`). A git
+app can keep a build command and still be deployed by CI; running that command on
+Start or a settings save replaced CI's build with one made without CI's `VITE_*`
+settings. `apps.uploaded_build` is set by an upload and cleared by a git deploy
+or a change of *Folder to serve*. It is a column, not a look at `deployments`,
+because that history can be cleared. If the folder is missing or empty, a start
+builds as usual.
 
 ### 9.11 Laravel from a repository (`internal/apps/laravel.go`, `internal/apps/actions.go`)
 
