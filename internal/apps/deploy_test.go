@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"xdev/internal/hostproc"
 	"xdev/internal/store"
 )
 
@@ -235,4 +236,57 @@ func TestDeployRefusesToOverlap(t *testing.T) {
 		t.Errorf("after release: %v", err)
 	}
 	_ = st
+}
+
+// TestStartKeepsAnUploadedBuild: a git app deployed by CI may still have a build
+// command. Starting it must serve CI's build, not replace it with one made here
+// without CI's settings (bpm-ui called /undefined/users/profile that way).
+func TestStartKeepsAnUploadedBuild(t *testing.T) {
+	svc, st, proj := editFixture(t)
+	app := staticApp(t, st, proj, "dist")
+	// Any build at all would overwrite the page. No toolchain is involved.
+	app.GitURL, app.BuildCmd = "https://github.com/o/r", "mkdir -p dist && echo server > dist/index.html"
+	if err := st.UpdateApp(app); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(proj.Dir, app.Slug, "dist", "index.html")
+	push := func() {
+		t.Helper()
+		if _, err := svc.PushDeploy(app.ID, tarGzOf(t, map[string]string{"index.html": "ci"}), store.DeployPush); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() string {
+		t.Helper()
+		fresh, err := st.AppByID(app.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.startStatic(fresh); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(page)
+		return strings.TrimSpace(string(b))
+	}
+
+	push()
+	st.ClearDeployments(app.ID) // the rule must not depend on the history
+	if got := start(); got != "ci" {
+		t.Fatalf("after a start the site is %q, want CI's build", got)
+	}
+
+	if !hostproc.Has("node") {
+		t.Skip("the rest builds, which startStatic allows only with node installed")
+	}
+	// Nothing uploaded left to protect: build as usual.
+	os.RemoveAll(filepath.Dir(page))
+	if got := start(); got != "server" {
+		t.Errorf("with the upload gone the site is %q, want a fresh build", got)
+	}
+	// A git deploy hands the folder back to this server.
+	push()
+	st.SetUploadedBuild(app.ID, false)
+	if got := start(); got != "server" {
+		t.Errorf("after a git deploy a start serves %q, want a rebuild", got)
+	}
 }

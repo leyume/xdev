@@ -957,6 +957,10 @@ jobs:
     <label>Build command <span class="muted">(runs once before start)</span>
       <input type="text" name="build_cmd" value="{{$form.BuildCmd}}" spellcheck="false">
     </label>
+    {{if and $app.UploadedBuild $app.IsGit $form.BuildCmd (eq $app.ServeMode "serve")}}
+    <p class="muted small">This app is serving a build uploaded from outside, such as by GitHub Actions, so starting
+      it leaves that build alone. The build command runs only when you press Deploy.</p>
+    {{end}}
     <label {{if eq $app.Type "static"}}x-show="serve==='command'"{{end}}>Start command
       <span class="muted">(long-running; <code>$PORT</code> is set for you)</span>
       <input type="text" name="start_cmd" value="{{$form.StartCmd}}" spellcheck="false">

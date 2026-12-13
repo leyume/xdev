@@ -1080,6 +1080,9 @@ func (s *Service) startStatic(app store.App) error {
 	dir := s.appDir(app)    // the project subdir, or wherever the user pointed it
 	work := s.buildDir(app) // dir, or the subdirectory of a monorepo it builds from
 	env := s.staticEnv(app, dir)
+	if s.servesUploadedBuild(app) {
+		return s.store.SetAppStatus(app.ID, store.AppRunning)
+	}
 
 	// Both the build step and a supervised start command need the app's
 	// toolchain on PATH; serve-mode static apps with no build step need nothing.

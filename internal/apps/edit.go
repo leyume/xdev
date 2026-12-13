@@ -162,6 +162,12 @@ func (s *Service) Update(id int64, opts EditOpts) (store.App, error) {
 	if err := s.store.UpdateApp(updated); err != nil {
 		return app, err
 	}
+	// The upload went to the old folder; what the new one holds is not known.
+	if app.UploadedBuild && updated.RootDir != app.RootDir {
+		if err := s.store.SetUploadedBuild(app.ID, false); err != nil {
+			return app, err
+		}
+	}
 	// A key generated against this app's form binds here, the same way Create
 	// binds one. Non-fatal: the settings are saved either way, and an unbound
 	// key is pruned on its own — losing the binding costs a regenerate, while

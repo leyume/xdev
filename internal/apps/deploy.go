@@ -167,6 +167,10 @@ func (s *Service) deployNow(app store.App) (sha string, buildLog string, err err
 	}
 
 	wasRunning := app.Status == store.AppRunning
+	// From here the served folder is this server's build, not an uploaded one.
+	if err := s.store.SetUploadedBuild(app.ID, false); err != nil {
+		return sha, "", err
+	}
 	if cmd := strings.TrimSpace(app.BuildCmd); cmd != "" {
 		out, err := s.sup.RunBuild(s.buildDir(app), cmd, s.staticEnv(app, dir))
 		buildLog = out
@@ -278,6 +282,9 @@ func (s *Service) PushDeploy(id int64, archive io.Reader, trigger string) (targe
 	if retired != "" {
 		os.RemoveAll(retired)
 	}
+	if err := s.store.SetUploadedBuild(app.ID, true); err != nil {
+		return target, err
+	}
 
 	// A binary's upload is a release: it runs it, even on the first upload to an
 	// app created empty. Anything else follows the rules below.
@@ -375,6 +382,21 @@ func (s *Service) pushTarget(app store.App) (string, error) {
 		return dir, nil
 	}
 	return filepath.Join(dir, app.RootDir), nil
+}
+
+// servesUploadedBuild reports whether app is serving a build CI uploaded, so a
+// start has nothing to build. Rebuilding would replace it with one made without
+// CI's settings: Vite, for one, writes "undefined" for every VITE_* it lacks.
+//
+// Git apps only: they can still ask for a build here, with Deploy. An app whose
+// output is gone builds as usual, since there is nothing to protect.
+func (s *Service) servesUploadedBuild(app store.App) bool {
+	if !app.UploadedBuild || !app.IsGit() || app.IsExternalDir() ||
+		app.ServeMode != store.ServeStatic || app.RootDir == "" {
+		return false
+	}
+	empty, err := isEmptyDir(filepath.Join(s.appDir(app), app.RootDir))
+	return err == nil && !empty
 }
 
 func isEmptyDir(dir string) (bool, error) {
