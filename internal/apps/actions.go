@@ -83,7 +83,7 @@ var containerActions = []ContainerAction{{
 // ContainerActions lists the actions available for an app, or nil when the app
 // is not one they apply to.
 func ContainerActions(app store.App) []ContainerAction {
-	if app.Type != "laravel" {
+	if !app.IsLaravel() {
 		return nil
 	}
 	return containerActions

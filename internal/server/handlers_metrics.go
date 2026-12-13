@@ -8,27 +8,10 @@ import (
 )
 
 // handleAppMetrics renders the per-app metrics chart page.
+// handleAppMetrics: the old standalone metrics page. The charts live on the
+// app page's Overview tab now; old links land there.
 func (s *Server) handleAppMetrics(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.Error(w, "bad app id", http.StatusBadRequest)
-		return
-	}
-	app, err := s.store.AppByID(id)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	proj, err := s.store.ProjectByID(app.ProjectID)
-	if err != nil {
-		http.Error(w, "project not found", http.StatusInternalServerError)
-		return
-	}
-	s.render(w, r, "app_metrics", viewData{
-		"Title":   app.Name + " metrics · xdev",
-		"App":     app,
-		"Project": proj,
-	})
+	http.Redirect(w, r, "/apps/"+r.PathValue("id")+"?tab=metrics", http.StatusSeeOther)
 }
 
 // handleAppMetricsJSON returns recent samples for the chart as parallel arrays:

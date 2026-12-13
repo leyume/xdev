@@ -254,7 +254,8 @@ func TestRefreshAndClearAreLabelledIconButtons(t *testing.T) {
 // the stylesheet has to define it.
 func TestStickyCardTooltipsPointDown(t *testing.T) {
 	out := renderSettings(t, gitApp(), appSettingsForm{Name: "web"}, deployViewData())
-	if !strings.Contains(out, ".tip.tip-below::after") {
+	_ = out
+	if !strings.Contains(appCSS(t), ".tip.tip-below::after") {
 		t.Error("no tip-below rule in the stylesheet, so the variant does nothing")
 	}
 	i := strings.Index(out, `class="side-col is-sticky"`)
@@ -389,7 +390,7 @@ func TestDisclosureMarkersUseTheSVGChevron(t *testing.T) {
 		}
 	}
 	// And the rule that turns it as the section opens.
-	if !strings.Contains(settings, "details[open] > summary > .chevron") {
+	if !strings.Contains(appCSS(t), "details[open] > summary > .chevron") {
 		t.Error("no rule rotates the chevron when a section opens")
 	}
 }
@@ -459,7 +460,8 @@ func TestActionURLIsReadFromTheAttribute(t *testing.T) {
 func TestStatusDotIsCentredOnSingleLineRows(t *testing.T) {
 	out := renderSettings(t, gitApp(), appSettingsForm{Name: "web"}, actionsViewData(nil))
 
-	rule := regexp.MustCompile(`(?s)([-.\w\s,]*?\.action-out-head \.status)\s*\{([^}]*)\}`).FindStringSubmatch(out)
+	_ = out
+	rule := regexp.MustCompile(`(?s)([-.\w\s,]*?\.action-out-head \.status)\s*\{([^}]*)\}`).FindStringSubmatch(appCSS(t))
 	if rule == nil {
 		t.Fatal("nothing resets the status dot inside a command's output header")
 	}

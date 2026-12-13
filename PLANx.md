@@ -120,12 +120,11 @@ identical page content.
   dependency-free/offline-friendly), ~14.5px base.
 - Charts are uPlot throughout — per-app Metrics and the Dashboard host
   utilization chart (both real, the latter fed by `/host/metrics.json`).
-- Styling is **Tailwind CSS v4** via the *vendored browser build*
-  (`web/static/tailwind.js`, `@tailwindcss/browser`) — compiles utilities in the
-  browser at runtime, so the app stays build-step-free and offline. The Nova
-  design system (palette `@theme` tokens + component classes) lives in
-  `web/templates/twstyles.html`, inlined into every page as
-  `<style type="text/tailwindcss">`. Alpine still drives client state (nav
+- Styling is plain CSS in `web/static/app.css` (the Nova design system: palette
+  custom properties, component classes, and the few utilities the templates
+  use), served as a cached, versioned asset — still no build step and offline.
+  The light theme overrides the palette under `:root[data-theme="light"]`. It
+  replaced the Tailwind v4 browser compiler. Alpine still drives client state (nav
   switch, per-app tabs, search, realtime toggle, add-app modal); a shared
   `partials.html` holds the engine/host-resources/events fragments.
 
@@ -340,7 +339,7 @@ The mail cutover has its own runbook in `PLAN_MAIL.md`; do it after step 3.
 
 - Templates: `web/templates/*.html` (one file per screen, `layout.html` is
   the shared shell)
-- Styles: `web/templates/twstyles.html` (Tailwind v4 source: `@theme` + component
-  layer), compiled in-browser by `web/static/tailwind.js` (vendored, no build step)
+- Styles: `web/static/app.css` (hand-kept, no build step); charts:
+  `web/static/charts.js` on top of the vendored uPlot
 - Routes: `internal/server/server.go` (full route table)
 - Full engineering plan / roadmap: `PLAN.md`

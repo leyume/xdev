@@ -11,6 +11,8 @@
 {{define "icon_logout"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>{{end}}
 {{define "icon_sidebar"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>{{end}}
 {{define "icon_topbar"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>{{end}}
+{{define "icon_sun"}}<svg class="ico theme-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>{{end}}
+{{define "icon_moon"}}<svg class="ico theme-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>{{end}}
 {{/* App lifecycle marks: the project cards' action row is icon-only, with the
      name shown on hover (.tip[data-tip]) and on aria-label. */}}
 {{define "icon_play"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5l12 7.5-12 7.5z"/></svg>{{end}}
@@ -205,7 +207,7 @@
     <span class="dot {{$e.Level}}"></span>
     <div class="min-w-0">
       <div class="event-msg">{{$e.Message}}</div>
-      <time class="event-ts">{{$e.TS}}</time>
+      <time class="event-ts" datetime="{{$e.TS}}">{{localTime $e.TS}}</time>
     </div>
   </li>
   {{end}}{{end}}
@@ -259,3 +261,27 @@
 {{end}}
 {{define "icon_eye"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>{{end}}
 {{define "icon_copy"}}<svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>{{end}}
+
+{{/* host_link — a hostname as a link to the site when the proxy routes it, as
+     plain text when it does not. Port is the public HTTPS port (443 omitted). */}}
+{{define "host_link"}}{{if .Proxy}}<a class="host-link" href="https://{{.Host}}{{if and .Port (ne .Port 443)}}:{{.Port}}{{end}}" target="_blank" rel="noopener">{{.Host}}<span class="host-arrow" aria-hidden="true">↗</span></a>{{else}}<span class="host-link">{{.Host}}</span>{{end}}{{end}}
+
+{{/* How every metrics chart draws, and what it shows (web/static/charts.js);
+     per browser, and changing one chart's picker redraws them all. */}}
+{{define "chart_style"}}<div class="range-pills" role="group" aria-label="Chart style"
+     x-data="{ v: xchart.get('style') }" @chart-pref.window="if ($event.detail.name === 'style') v = $event.detail.value">
+  <button type="button" :class="{active: v==='smooth'}" @click="xchart.set('style', 'smooth')" title="Averaged over short slices; the shaded band is the typical range (10th–90th percentile)">Averaged</button>
+  <button type="button" :class="{active: v==='line'}" @click="xchart.set('style', 'line')" title="Every sample, as recorded">Detailed</button>
+  <button type="button" :class="{active: v==='bars'}" @click="xchart.set('style', 'bars')" title="The slice averages as columns">Bars</button>
+  <button type="button" :class="{active: v==='summary'}" @click="xchart.set('style', 'summary')" title="Latest, average and peak, with a sparkline">Numbers</button>
+</div>
+<div class="range-pills" role="group" aria-label="Show"
+     x-data="{ v: xchart.get('show') }" @chart-pref.window="if ($event.detail.name === 'show') v = $event.detail.value">
+  <button type="button" :class="{active: v==='both'}" @click="xchart.set('show', 'both')">Both</button>
+  <button type="button" :class="{active: v==='cpu'}" @click="xchart.set('show', 'cpu')">CPU</button>
+  <button type="button" :class="{active: v==='mem'}" @click="xchart.set('show', 'mem')">Memory</button>
+</div>{{end}}
+
+{{/* Fills the browser window with the chart's card (charts.js expand). */}}
+{{define "chart_expand"}}<button type="button" class="iconbtn tip tip-below chart-expand" data-expand onclick="xchart.expand(this)"
+        data-tip="Fill the window (Esc to leave)" aria-label="Fill the window" aria-pressed="false"><svg class="ico ico-grow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg><svg class="ico ico-shrink" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg></button>{{end}}

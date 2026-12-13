@@ -19,7 +19,7 @@ import (
 // and php-fpm. Only laravel apps have a server to switch, and only one xdev
 // generated a compose file for.
 func CanSwitchLaravelServer(app store.App) bool {
-	return app.Type == "laravel" && app.ComposePath != ""
+	return app.IsLaravel() && app.ComposePath != ""
 }
 
 // SetLaravelServer moves a laravel app between Octane/Swoole and php-fpm.

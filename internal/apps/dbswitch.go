@@ -149,7 +149,7 @@ func (s *Service) DBChoice(app store.App) string {
 		}
 		return store.DBShared
 	}
-	if app.Type == "laravel" {
+	if app.IsLaravel() {
 		return store.DBDedicated // a laravel app's own MariaDB is its "" mode
 	}
 	return ""
@@ -162,7 +162,7 @@ func (s *Service) CanSwitchDB(app store.App) bool {
 	if app.Type == store.TypeBinary {
 		return true
 	}
-	if app.Type != "laravel" || app.ComposePath == "" {
+	if !app.IsLaravel() || app.ComposePath == "" {
 		return false
 	}
 	b, err := os.ReadFile(app.ComposePath)
@@ -179,7 +179,7 @@ func (s *Service) SetAppDB(id int64, t DBTarget, copyData bool) error {
 	if !s.CanSwitchDB(app) {
 		return errors.New("this app's database can't be switched here")
 	}
-	laravel := app.Type == "laravel"
+	laravel := app.IsLaravel()
 	switch {
 	case laravel && t.Mode == "":
 		return errors.New("a laravel app needs a database")
@@ -364,7 +364,7 @@ func (s *Service) dbEndOf(ctx context.Context, engine runtime.Engine, app store.
 			name = SharedDBName(proj.Slug, app.Slug)
 		}
 		return dbEnd{sharedDBContainer, rootPass, name}, true
-	case app.DBMode == store.DBDedicated || (app.Type == "laravel" && app.DBMode == ""):
+	case app.DBMode == store.DBDedicated || (app.IsLaravel() && app.DBMode == ""):
 		d := dedicatedConn(yaml)
 		c := proj.Slug + "_" + app.Slug + "_db"
 		return dbEnd{c, d.RootPass, d.Name}, d.Name != "" && containerRunning(ctx, engine, c)

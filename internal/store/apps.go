@@ -15,11 +15,14 @@ const (
 
 // Static app types and serve modes.
 const (
-	TypeStatic  = "static"  // runs on system Node / served by Caddy, no container
-	TypeProxy   = "proxy"   // a Caddy route to another server — no container/process/port
-	TypeGo      = "go"      // built and run on the host with the system Go toolchain, no container
-	TypeCompose = "compose" // a user-supplied docker-compose.yml / compose.yml, run as-is
-	TypeBinary  = "binary"  // a compiled executable, run on the host (ServeCommand) or in busybox (ServeContainer)
+	TypeStatic    = "static"    // runs on system Node / served by Caddy, no container
+	TypeProxy     = "proxy"     // a Caddy route to another server — no container/process/port
+	TypeGo        = "go"        // built and run on the host with the system Go toolchain, no container
+	TypeCompose   = "compose"   // a user-supplied docker-compose.yml / compose.yml, run as-is
+	TypeBinary    = "binary"    // a compiled executable, run on the host (ServeCommand) or in busybox (ServeContainer)
+	TypeLaravel   = "laravel"   // Octane (or php-fpm) + MariaDB + Redis stack, with rql bundled
+	TypeWordPress = "wordpress" // its own stack, or a site on the shared WordPress host (WPMode)
+	TypeMail      = "mail"      // Stalwart SMTP/IMAP with its admin console and webmail
 
 	ServeStatic  = "serve"   // Caddy file-servers RootDir directly (no process)
 	ServeCommand = "command" // xdev supervises StartCmd as a host process on Port
@@ -143,6 +146,34 @@ type App struct {
 	UpdatedAt string
 }
 
+// Kind is what xdev knows about an app type in one place, so a question like
+// "does this type carry a database?" has one answer instead of a string
+// comparison wherever it is asked.
+type Kind struct {
+	// UsesDB: the type carries a MariaDB, and can use the shared server instead.
+	UsesDB bool
+	// Secondary is the hostname prefix of the second web UI the type bundles
+	// (rql.<domain> for Laravel, admin.<domain> for mail); "" = none.
+	Secondary string
+	// SecondaryLabel names that UI where its domain is shown.
+	SecondaryLabel string
+}
+
+// Kinds lists the types with something to say; any other type is the zero Kind.
+var Kinds = map[string]Kind{
+	TypeLaravel:   {UsesDB: true, Secondary: "rql", SecondaryLabel: "rql"},
+	TypeWordPress: {UsesDB: true},
+	TypeMail:      {Secondary: "admin", SecondaryLabel: "Mail admin"},
+}
+
+// KindOf returns what xdev knows about appType.
+func KindOf(appType string) Kind { return Kinds[appType] }
+
+// IsLaravel, IsWordPress and IsMail name the types the code asks about most.
+func (a App) IsLaravel() bool   { return a.Type == TypeLaravel }
+func (a App) IsWordPress() bool { return a.Type == TypeWordPress }
+func (a App) IsMail() bool      { return a.Type == TypeMail }
+
 // IsHostProc reports whether the app runs on the host (static, go, or a binary
 // run directly) rather than in a container.
 func (a App) IsHostProc() bool {
@@ -178,7 +209,7 @@ func (a App) IsCompose() bool { return a.Type == TypeCompose }
 // IsSharedWP reports whether the app is a shared-host WordPress site: a docroot
 // served by the platform wp-host, with no container of its own (route-only
 // lifecycle, like proxy apps).
-func (a App) IsSharedWP() bool { return a.Type == "wordpress" && a.WPMode == WPShared }
+func (a App) IsSharedWP() bool { return a.Type == TypeWordPress && a.WPMode == WPShared }
 
 // CreateApp inserts an app and returns it with its assigned id.
 func (s *Store) CreateApp(a App) (App, error) {

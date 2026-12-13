@@ -410,3 +410,32 @@ func TestUpdateRejectsMoreDomainsThanTheCap(t *testing.T) {
 		t.Errorf("%d domains should have been rejected (cap is %d)", len(extras)+1, MaxComposeSlots)
 	}
 }
+
+// TestRuntimeFingerprint: a save restarts a running app only when it changes
+// what the app reads at start. Renaming it or moving its domain is a route
+// change; a new start command or compose file is not.
+func TestRuntimeFingerprint(t *testing.T) {
+	svc, st, proj := editFixture(t)
+	app := hostAppIn(t, svc, st, proj, "dev", "", store.ServeCommand)
+	fp := svc.RuntimeFingerprint(app)
+
+	renamed := app
+	renamed.Name, renamed.Domain, renamed.ForwardPaths = "Dev 2", "other.demo.test", "/api/*"
+	if svc.RuntimeFingerprint(renamed) != fp {
+		t.Error("a name/domain/forward change should not need a restart")
+	}
+	cmd := app
+	cmd.StartCmd = "npm run dev -- --port 4000"
+	if svc.RuntimeFingerprint(cmd) == fp {
+		t.Error("a new start command should need a restart")
+	}
+
+	stack := newComposeApp(t, svc, st, proj, "stack", "services:\n  web:\n    image: nginx\n    ports:\n      - \"${PORT}:80\"\n")
+	before := svc.RuntimeFingerprint(stack)
+	if err := os.WriteFile(stack.ComposePath, []byte("services:\n  web:\n    image: caddy\n    ports:\n      - \"${PORT}:80\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if svc.RuntimeFingerprint(stack) == before {
+		t.Error("an edited compose file should need a restart")
+	}
+}

@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -48,7 +49,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if strings.Contains(strings.ToLower(a.Name), q) || strings.Contains(strings.ToLower(a.Slug), q) {
-				out = append(out, searchResult{Label: a.Name, Sub: "App · " + p.Name, URL: "/projects/" + p.Slug})
+				out = append(out, searchResult{Label: a.Name, Sub: "App · " + p.Name, URL: "/apps/" + strconv.FormatInt(a.ID, 10)})
 			}
 		}
 	}

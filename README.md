@@ -101,7 +101,21 @@ curl -fsSL https://raw.githubusercontent.com/leyume/xdev/main/deploy/upgrade.sh 
   first `.test`/`.localhost` site is served, and `xdev doctor` then prints the
   root's path and the trust command for your OS.
 - **One web UI** — create/start/stop/delete apps, edit `.env`, stream logs, set
-  CPU/RAM limits, take backups, and watch per-app + host metrics.
+  CPU/RAM limits, take backups, and watch per-app + host metrics. Each app has
+  one page (`/apps/<id>`): its address, Open / Restart / Stop / Deploy, then
+  Overview, its settings, and Logs, Env and Backups. Status is what xdev *sees*,
+  not what was last clicked: a crashed container or dev server turns red with an
+  event saying so, and an app whose port stays closed shows as unreachable.
+- **Charts you can read, light or dark** — every metrics chart can be averaged,
+  detailed, bars or plain numbers, show CPU, memory or both, and fill the
+  browser window. A light/dark switch covers the whole UI and starts from the
+  OS setting. Both choices are kept per browser.
+- **Local domains without editing `/etc/hosts` per app (macOS)** — xdev answers
+  its local hostnames from a tiny DNS server on `127.0.0.1:53553`
+  (`XDEV_DNS_PORT`, `0` turns it off) and the project page sets up one
+  `/etc/resolver/<project domain>` file per project with a single password
+  prompt; every app added to that project later resolves with no prompt at all.
+  Elsewhere, or with the port taken, the hosts file is used as before.
 - **Editable after create** — every app has a settings page: rename it, move its
   domain, add or drop a compose stack's extra domains, change a static app's
   build/start commands or a proxy's upstream, and edit the `compose.yml` itself.

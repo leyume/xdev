@@ -3,24 +3,52 @@
 <div class="crumbs">
   <a href="/projects">Projects</a> /
   <a href="/projects/{{.Project.Slug}}">{{.Project.Name}}</a> /
-  <strong>{{$app.Name}} settings</strong>
+  <strong>{{$app.Name}}</strong>
 </div>
-<section class="page-head">
-  <div>
+{{/* The app's header: what it is, where it answers, and the things you do to
+     it — so nothing needs a trip back to the project page. data-app-id and
+     data-status let the shared start/stop handler repaint it in place. */}}
+<section class="page-head app-head" data-app-id="{{$app.ID}}" data-status="{{$app.Status}}">
+  <div class="min-w-0">
     <div class="title-row">
       <h1>{{$app.Name}}</h1>
-      <span class="status-pill {{if eq $app.Status "running"}}ok{{else}}warn{{end}}">
-        <span class="status {{$app.Status}}"></span>{{$app.Status}}
+      <span class="status-pill {{if eq (statusClass $app) "running"}}ok{{else}}warn{{end}}" title="{{statusTitle $app}}">
+        <span class="status {{statusClass $app}}"></span><span class="status-word">{{statusClass $app}}</span>
       </span>
       <span class="chip">{{$app.Type}}</span>
     </div>
-    <div class="muted small">Settings — changes apply on restart, which happens when you save.</div>
+    <div class="app-head-meta muted small">
+      {{range $i, $h := .Hosts}}{{if $i}} · {{end}}{{template "host_link" dict "Host" $h "Proxy" $.ProxyEnabled "Port" $.HTTPSPort}}{{end}}
+      {{if and (not .Hosts) .AppURL}}<a class="host-link" href="{{.AppURL}}" target="_blank" rel="noopener">{{trimPrefix .AppURL "http://"}}<span class="host-arrow" aria-hidden="true">↗</span></a>{{end}}
+      {{if $app.Port}}<span class="sep">·</span> port {{$app.Port}}{{end}}
+      {{with statusTitle $app}}{{if ne . (statusClass $app)}}<span class="sep">·</span> <span class="warn-text">{{.}}</span>{{end}}{{end}}
+    </div>
   </div>
-  <a class="btn" href="/projects/{{.Project.Slug}}">← Back to project</a>
+  <div class="app-head-actions">
+    {{if .AppURL}}<a class="btn" href="{{.AppURL}}" target="_blank" rel="noopener">Open ↗</a>{{end}}
+    {{if .Git}}
+    <form class="inline" method="post" action="/apps/{{$app.ID}}/deploy">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn" type="submit">Deploy</button>
+    </form>
+    {{end}}
+    <form class="inline act-stop" method="post" action="/apps/{{$app.ID}}/restart">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn" type="submit">Restart</button>
+    </form>
+    <form class="inline act-stop" method="post" action="/apps/{{$app.ID}}/stop">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="btn" type="submit">Stop</button>
+    </form>
+    <form class="inline act-start" method="post" action="/apps/{{$app.ID}}/start">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <button class="primary" type="submit">Start</button>
+    </form>
+  </div>
 </section>
 
 {{if .Error}}<div class="alert form-error">{{.Error}}</div>{{end}}
-{{if .Saved}}<div class="alert ok">Saved{{if eq $app.Status "running"}} and restarted{{end}}.</div>{{end}}
+{{if .Saved}}<div class="alert ok">Saved{{if .Restarted}} and restarted{{else if eq $app.Status "running"}} — applied live, no restart needed{{end}}.</div>{{end}}
 {{if .Msg}}<div class="alert ok">{{.Msg}}</div>{{end}}
 {{if .Cleared}}<div class="alert ok">Cleared {{.Cleared}} deploy log(s).</div>{{end}}
 {{if .Uploaded}}<div class="alert ok">Uploaded build published — the site now serves the new files.</div>{{end}}
@@ -41,19 +69,22 @@
      restored, so a form elsewhere on the page posting back does not bounce you
      to Settings. Panels are only hidden, so the settings form still submits
      every field with one Save. */}}
-{{$tab := "app"}}{{$restore := true}}
+{{$tab := "app"}}{{if .Ops}}{{$tab = "metrics"}}{{end}}{{$restore := true}}
 {{if or .HookState .Rotated .Uploaded}}{{$tab = "source"}}{{end}}
 {{with .Deploy}}{{if .NewToken}}{{$tab = "source"}}{{end}}{{end}}
 {{if .ActionResult}}{{$tab = "console"}}{{end}}
 {{if eq .Tab "services"}}{{$tab = "services"}}{{end}}
 {{if and .DB (eq .Tab "database")}}{{$tab = "database"}}{{end}}
 {{if .Ops}}{{if or (eq .Tab "metrics") (eq .Tab "logs") (eq .Tab "backups") (and (eq .Tab "env") .Ops.Env)}}{{$tab = .Tab}}{{end}}{{end}}
-{{if or .Saved .Msg .JustStarted (ne $tab "app")}}{{$restore = false}}{{end}}
-<div class="grid-main">
-<div class="main-col" x-data="settingsTabs('{{$tab}}', {{$restore}}, {{$app.ID}})">
-
-<nav class="page-tabs" role="tablist" aria-label="App settings sections">
-  <button type="button" role="tab" data-tab="app" :class="{active: tab==='app'}" @click="tab='app'">App</button>
+{{if or .Saved .Msg .JustStarted (and (ne $tab "app") (ne $tab "metrics"))}}{{$restore = false}}{{end}}
+{{if .Saved}}{{$tab = "app"}}{{end}}
+{{/* The tabs run the full width, above the Deploys column, so every section
+     shows at once. What the app holds and does (logs, env, backups, console)
+     sits after how it is configured. */}}
+<div x-data="settingsTabs('{{$tab}}', {{$restore}}, {{$app.ID}})">
+<nav class="page-tabs" role="tablist" aria-label="App sections">
+  {{if .Ops}}<button type="button" role="tab" data-tab="metrics" :class="{active: tab==='metrics'}" @click="tab='metrics'">Overview</button>{{end}}
+  <button type="button" role="tab" data-tab="app" :class="{active: tab==='app'}" @click="tab='app'">General</button>
   <button type="button" role="tab" data-tab="domains" :class="{active: tab==='domains'}" @click="tab='domains'">Domains</button>
   {{if .DB}}<button type="button" role="tab" data-tab="database" :class="{active: tab==='database'}" @click="tab='database'">Database</button>{{end}}
   {{if $app.IsProxy}}<button type="button" role="tab" data-tab="upstream" :class="{active: tab==='upstream'}" @click="tab='upstream'">Upstream</button>{{end}}
@@ -61,15 +92,16 @@
   {{if .HasCompose}}<button type="button" role="tab" data-tab="compose" :class="{active: tab==='compose'}" @click="tab='compose'">Compose</button>{{end}}
   {{if or .Git .Deploy}}<button type="button" role="tab" data-tab="source" :class="{active: tab==='source'}" @click="tab='source'">Source &amp; deploy</button>{{end}}
   {{if or .CanSwitchServer .CanToggleAdminer .CanToggleRail}}<button type="button" role="tab" data-tab="services" :class="{active: tab==='services'}" @click="tab='services'">Services</button>{{end}}
-  {{with .Actions}}<button type="button" role="tab" data-tab="console" :class="{active: tab==='console'}" @click="tab='console'">Console</button>{{end}}
+  {{if or .Ops .Actions}}<span class="page-tabs-sep" aria-hidden="true"></span>{{end}}
   {{with .Ops}}
-  <span class="page-tabs-sep" aria-hidden="true"></span>
-  <button type="button" role="tab" data-tab="metrics" :class="{active: tab==='metrics'}" @click="tab='metrics'">Metrics</button>
   <button type="button" role="tab" data-tab="logs" :class="{active: tab==='logs'}" @click="tab='logs'">Logs</button>
   {{if .Env}}<button type="button" role="tab" data-tab="env" :class="{active: tab==='env'}" @click="tab='env'">Env</button>{{end}}
   <button type="button" role="tab" data-tab="backups" :class="{active: tab==='backups'}" @click="tab='backups'">Backups</button>
   {{end}}
+  {{with .Actions}}<button type="button" role="tab" data-tab="console" :class="{active: tab==='console'}" @click="tab='console'">Console</button>{{end}}
 </nav>
+<div class="grid-main">
+<div class="main-col">
 
 <div class="tab-pane" x-show="tab==='source'"{{if ne $tab "source"}} style="display:none"{{end}}>
 
@@ -94,7 +126,7 @@
     Local changes under the app folder are discarded: the repository is what this app is.
   </p>
   <div class="muted small">
-    {{if .SHA}}Deployed <code>{{.SHA}}</code>{{if .DeployedAt}} · {{.DeployedAt}}{{end}}
+    {{if .SHA}}Deployed <code>{{.SHA}}</code>{{if .DeployedAt}} · {{localTime .DeployedAt}}{{end}}
     {{else}}Nothing deployed yet.{{end}}
     {{if .Subdir}} · builds from <code>{{.Subdir}}/</code>{{end}}
   </div>
@@ -212,7 +244,7 @@
       thing the Deploy button does, without you being here.</p>
     <form class="inline" method="post" action="/apps/{{$app.ID}}/webhook">
       <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-      <button class="primary" type="submit">Enable webhook</button>
+      <button class="btn" type="submit">Enable webhook</button>
     </form>
     {{else}}
     <p class="muted small">A webhook deploys by pulling, so it needs an app created from a repository.
@@ -308,7 +340,7 @@ jobs:
     {{else}}
     <form class="inline" method="post" action="/apps/{{$app.ID}}/push-token">
       <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-      <button class="primary" type="submit">Issue a deploy token</button>
+      <button class="btn" type="submit">Issue a deploy token</button>
     </form>
     {{end}}
     {{end}}
@@ -593,14 +625,25 @@ jobs:
      load the first time their tab opens. */}}
 {{with .Ops}}
 <div class="tab-pane" x-show="tab==='metrics'"{{if ne $tab "metrics"}} style="display:none"{{end}}>
+  {{if $.AppEvents}}
+  <section class="card form-card ops-card">
+    <div class="title-row">
+      <h3 style="margin:0">Recent activity</h3>
+      <span class="spacer"></span>
+      <a class="more-link" href="/events?project={{$.Project.Slug}}">All activity →</a>
+    </div>
+    {{template "event_timeline" $.AppEvents}}
+  </section>
+  {{end}}
   <section class="card form-card ops-card">
     <div class="title-row">
       <h3 style="margin:0">Metrics</h3>
       <span class="muted small">last 3 hours · a sample every 10s</span>
+      <span class="spacer"></span>
+      {{template "chart_expand" $}}
     </div>
-    <div class="ops-chart-label">CPU (cores)</div>
+    <div class="chart-tools">{{template "chart_style" $}}</div>
     <div class="ops-chart" x-ref="cpuChart"></div>
-    <div class="ops-chart-label">Memory (MiB)</div>
     <div class="ops-chart" x-ref="memChart"></div>
   </section>
 </div>
@@ -638,7 +681,7 @@ jobs:
       </div>
     </form>
     <p class="muted small">Written to <code>{{$.EnvPath}}</code>; the app restarts to apply it.
-      {{if eq $app.Type "compose"}}Your compose stack reads it for <code>${VAR}</code> substitution —
+      {{if $app.IsCompose}}Your compose stack reads it for <code>${VAR}</code> substitution —
       <code>PORT</code> is managed by xdev and rewritten on every start.{{end}}</p>
   </section>
 </div>
@@ -677,8 +720,9 @@ jobs:
     </form>
   </section>
 </div>
-<link rel="stylesheet" href="/static/uPlot.min.css">
-<script src="/static/uPlot.iife.min.js"></script>
+<link rel="stylesheet" href="{{asset "uPlot.min.css"}}">
+<script src="{{asset "uPlot.iife.min.js"}}"></script>
+<script src="{{asset "charts.js"}}"></script>
 {{end}}
 
 <div class="tab-pane" x-show="formTabs.includes(tab)"{{if ne $tab "app"}} style="display:none"{{end}}>
@@ -727,7 +771,7 @@ jobs:
     </label>
     {{/* Apps made before rql name it adminer.<domain> (or anything else): offer the
          current default in one click. It only fills the field; Save applies it. */}}
-    {{if and (eq $app.Type "laravel") (ne $form.ServiceDomain (printf "rql.%s" $app.Domain))}}
+    {{if and $app.IsLaravel (ne $form.ServiceDomain (printf "rql.%s" $app.Domain))}}
     <p class="muted small" style="margin-top:-4px">
       <button type="button" class="small-btn" @click="$refs.svcDomain.value = 'rql.{{$app.Domain}}'">Use rql.{{$app.Domain}}</button>
       then Save. The old hostname stops routing.
@@ -797,7 +841,7 @@ jobs:
       {{if .Shared}}This app's database lives on the platform's single xdev MariaDB, shared with every
         other app in shared mode — one server instead of one per app.
         <a href="{{.ManageURL}}">Open {{.Name}} on the Database page ↗</a>
-      {{else}}This app runs its own MariaDB container inside its stack ({{if eq $app.Type "laravel"}}persisted under
+      {{else}}This app runs its own MariaDB container inside its stack ({{if $app.IsLaravel}}persisted under
         <code>_volumes/mysql</code>{{else}}on a named volume{{end}}). Its credentials are in the compose file
         below — change them there.{{end}}
       {{if .Adminer}}<br>rql is bundled with this app at <code>{{.Adminer}}</code> (port {{.AdminerPort}}),
@@ -938,7 +982,8 @@ jobs:
 
   <div class="form-actions">
     <a class="btn" href="/projects/{{.Project.Slug}}">Cancel</a>
-    <button class="primary" type="submit">Save{{if eq $app.Status "running"}} &amp; restart{{end}}</button>
+    <button class="primary" type="submit">Save</button>
+    {{if eq $app.Status "running"}}<span class="muted small">Restarts the app only if the change needs it.</span>{{end}}
   </div>
 </form>
 {{if and .DB .CanSwitchDB}}
@@ -949,7 +994,18 @@ jobs:
 {{end}}
 </div><!-- /form tabs -->
 
-<p class="muted small other-places">Changing this app's <strong>type</strong> isn't possible — create a new app and import a backup into it{{if .Ops}} (the <a href="?tab=backups" @click.prevent="tab='backups'">Backups</a> tab){{end}}.</p>
+{{/* Outside the settings form (a form cannot hold another): deleting is an
+     action, and it only shows with General. The action has a query string on
+     purpose — the shared in-place handler only takes /apps/N/delete exactly, so
+     this one submits natively and lands on the project page. */}}
+<section class="card form-card danger-zone-card" x-show="tab==='app'"{{if ne $tab "app"}} style="display:none"{{end}}>
+  <h3 class="danger-title">Danger zone</h3>
+  <p class="muted small">Changing this app's <strong>type</strong> isn't possible — create a new app and import a backup into it{{if .Ops}} (the <a href="?tab=backups" @click.prevent="tab='backups'">Backups</a> tab){{end}}.</p>
+  <form method="post" action="/apps/{{$app.ID}}/delete?from=app" data-confirm="Delete app {{$app.Name}}? Its containers{{if $app.ComposePath}}, volumes{{end}} and files go{{if $app.SourceDir}} (your own folder is left alone){{end}}.">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button class="btn danger" type="submit">Delete {{$app.Name}}</button>
+  </form>
+</section>
 
 </div><!-- /main-col -->
 
@@ -987,6 +1043,7 @@ jobs:
 </div>
 {{end}}
 </div><!-- /grid-main -->
+</div><!-- /tabs -->
 
 <script>
 // Follow a deploy that is running somewhere else. A deploy is a background job:
@@ -1139,17 +1196,6 @@ function deployWatch(appID, running) {
 // where to look (see the $tab block at the top); otherwise the last tab used on
 // this app comes back. sessionStorage may be unavailable — the page then just
 // opens on the server's choice.
-function chartOpts(label, color, width) {
-  const axis = { stroke: '#96909f', grid: { stroke: 'rgba(150,144,159,0.12)' }, ticks: { stroke: 'rgba(150,144,159,0.12)' } };
-  return {
-    width: width, height: 180,
-    scales: { x: { time: true } },
-    axes: [axis, axis],
-    series: [{}, { label: label, stroke: color, width: 2, fill: color + '22' }],
-    legend: { show: false },
-  };
-}
-
 function settingsTabs(initial, restore, appID) {
   const key = 'xdev-settings-tab-' + appID;
   let logsLoaded = false, charts = null;
@@ -1191,28 +1237,18 @@ function settingsTabs(initial, restore, appID) {
         d = await r.json();
       } catch (e) { cpuEl.innerHTML = '<p class="muted small">Could not load metrics.</p>'; return; }
       if (!d.t || d.t.length === 0) {
-        if (!charts) cpuEl.innerHTML = '<p class="muted small">No samples yet — they appear once the app has run for a minute.</p>';
+        if (!charts) {
+          cpuEl.innerHTML = '<p class="muted small">No samples yet — they appear once the app has run for a minute.</p>';
+          memEl.hidden = true;
+        }
         return;
       }
+      memEl.hidden = false;
       const cores = d.cpu.map(v => v / 100); // samples are per-container %, 100 = one core
-      if (charts) { charts.cpu.setData([d.t, cores]); charts.mem.setData([d.t, d.mem]); return; }
-      cpuEl.innerHTML = '';
-      const w = cpuEl.clientWidth || 640;
-      // Held outside Alpine's reactive state: uPlot instances must not be proxied.
-      charts = {
-        cpu: new uPlot(chartOpts('cores', '#b48cff', w), [d.t, cores], cpuEl),
-        mem: new uPlot(chartOpts('MiB', '#8ce8b8', w), [d.t, d.mem], memEl),
-      };
-      // Stay end to end when the page changes width.
-      if (typeof ResizeObserver !== 'undefined') {
-        new ResizeObserver(() => {
-          const nw = cpuEl.clientWidth;
-          if (nw > 0 && Math.abs(nw - charts.cpu.width) > 1) {
-            charts.cpu.setSize({ width: nw, height: charts.cpu.height });
-            charts.mem.setSize({ width: nw, height: charts.mem.height });
-          }
-        }).observe(cpuEl);
-      }
+      xchart.draw(cpuEl, { t: d.t, series: [{ key: 'cpu', label: 'CPU', unit: 'cores', color: cssVar('--accent'), data: cores }] });
+      xchart.draw(memEl, { t: d.t, series: [{ key: 'mem', label: 'Memory', unit: 'MiB', color: cssVar('--ok'), data: d.mem }] });
+      if (charts) return;
+      charts = true; // the refresh below starts once
       setInterval(() => { if (this.tab === 'metrics') this.loadMetrics(); }, 10000);
     },
   };
@@ -1274,7 +1310,7 @@ function appSettings(domains, ports, maxDomains) {
       {{else}}<span class="status error" title="failed"></span>{{end}}
       <span class="chip">{{.Trigger}}</span>
       <span class="spacer"></span>
-      <span class="muted small nowrap">{{.CreatedAt}}</span>
+      <span class="muted small nowrap">{{localTime .CreatedAt}}</span>
     </summary>
     <div class="small deploy-msg">{{if .Running}}<em class="muted">deploying…</em>{{else}}{{.Message}}{{end}}</div>
     {{/* One collapsed block per command the deploy ran, so a build reads as a

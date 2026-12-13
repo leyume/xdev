@@ -1,0 +1,16 @@
+{{define "content"}}
+<section class="page-head">
+  <div>
+    <h1>Page not found</h1>
+    <div class="muted small">Nothing lives at <code>{{.Missing}}</code> — it may have been renamed or deleted.</div>
+  </div>
+</section>
+<div class="card empty-card">
+  <p style="margin:0 0 14px">Try one of these instead:</p>
+  <div class="form-actions" style="margin:0">
+    <a class="btn primary" href="/">Dashboard</a>
+    <a class="btn" href="/projects">Projects</a>
+    <a class="btn" href="/events">Activity</a>
+  </div>
+</div>
+{{end}}

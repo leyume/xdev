@@ -10,6 +10,7 @@
 //	xdev doctor                  preflight/health check (engine, caddy, ports, …)
 //	xdev create-admin <email>    create the first admin account (idempotent)
 //	xdev write-hosts <file> [h…] rewrite the managed /etc/hosts block (internal)
+//	xdev write-resolver <port> [d…] point /etc/resolver/<d> at xdev's DNS (internal, macOS)
 //
 // Every flag also has an XDEV_* env fallback so a service manager can configure
 // xdev entirely from an EnvironmentFile. Precedence is: explicit flag > env >
@@ -25,8 +26,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	goruntime "runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -84,6 +88,25 @@ func run() error {
 				return fmt.Errorf("usage: xdev write-hosts <hosts-file> [hostname...]")
 			}
 			return domains.SyncHosts(os.Args[2], os.Args[3:])
+		case "write-resolver":
+			// Points macOS at xdev's DNS for each project domain (/etc/resolver),
+			// as root via the same prompt. The directory is fixed and every zone
+			// is checked to be a plain domain name before a file is named after it.
+			if len(os.Args) < 3 {
+				return fmt.Errorf("usage: xdev write-resolver <port> [domain...]")
+			}
+			port, err := strconv.Atoi(os.Args[2])
+			if err != nil || port < 1 || port > 65535 {
+				return fmt.Errorf("write-resolver: bad port %q", os.Args[2])
+			}
+			if err := domains.WriteResolvers(domains.ResolverDir, port, os.Args[3:]); err != nil {
+				return err
+			}
+			// Forget answers cached from before the file existed (a negative one
+			// for a name that did not resolve would otherwise linger).
+			exec.Command("dscacheutil", "-flushcache").Run()
+			exec.Command("killall", "-HUP", "mDNSResponder").Run()
+			return nil
 		}
 	}
 
@@ -98,12 +121,54 @@ func run() error {
 		return nil
 	}
 
+	o.settings = effectiveSettings(fs)
 	return runServer(o)
+}
+
+// effectiveSettings lists every XDEV_* setting this process runs with and
+// where each came from. Values of keys that look secret are masked.
+func effectiveSettings(fs *flag.FlagSet) []config.Setting {
+	explicit := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	seen := map[string]bool{}
+	var out []config.Setting
+	fs.VisitAll(func(f *flag.Flag) {
+		if f.Name == "version" {
+			return
+		}
+		key := "XDEV_" + strings.ToUpper(strings.ReplaceAll(f.Name, "-", "_"))
+		seen[key] = true
+		src := "default"
+		switch {
+		case explicit[f.Name]:
+			src = "flag -" + f.Name
+		case os.Getenv(key) != "":
+			src = "environment"
+		}
+		out = append(out, config.Setting{Key: key, Value: f.Value.String(), Source: src})
+	})
+	// Settings read straight from the environment (XDEV_UPSTREAM_HOST, …).
+	for _, kv := range os.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "XDEV_") && !seen[k] {
+			out = append(out, config.Setting{Key: k, Value: v, Source: "environment"})
+		}
+	}
+	for i := range out {
+		k := out[i].Key
+		if out[i].Value != "" && (strings.Contains(k, "PASSWORD") || strings.Contains(k, "SECRET") ||
+			strings.Contains(k, "TOKEN") || strings.HasSuffix(k, "_KEY")) {
+			out[i].Value = "•••••• (set)"
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
 }
 
 // options is the fully-resolved server configuration, parsed from flags with
 // XDEV_* env fallbacks.
 type options struct {
+	settings     []config.Setting // every XDEV_* value in effect, for the Configuration page
 	dataDir      string
 	projectsDir  string
 	addr         string
@@ -233,6 +298,20 @@ func runServer(o *options) error {
 		pm, proxyName = proxy.NewNgx(o.ngxEnv, o.httpsPort, o.acmeEmail), "ngx"
 	}
 	recon := platform.NewReconciler(st, pm, o.hostsFile, o.manageHosts)
+	// macOS: answer local domains from xdev's own DNS, which /etc/resolver files
+	// point at — one per project domain, set up from the project page. Elsewhere
+	// (and if the port is taken) the hosts file stays the way they resolve.
+	if goruntime.GOOS == "darwin" && o.manageHosts {
+		if port := envIntOr("XDEV_DNS_PORT", 53553); port > 0 {
+			if pc, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err != nil {
+				log.Printf("local dns: %v — local domains resolve through the hosts file instead", err)
+			} else {
+				d := &domains.DNS{}
+				go d.Serve(pc)
+				recon.EnableDNS(d, port)
+			}
+		}
+	}
 	// Where Caddy sends the per-app deploy endpoints (/_xdev/…). A wildcard or
 	// blank host in the listen address means "every interface"; Caddy has to dial
 	// something specific, and loopback is the one that is always right.
@@ -273,6 +352,9 @@ func runServer(o *options) error {
 	go recon.RetryUntilLive(proxyRetryCtx, 5*time.Second)
 
 	srv, err := server.New(st, authsvc, engine, cfg, projSvc, appSvc, recon, o.httpsPort)
+	if err == nil {
+		srv.SetSettings(o.settings)
+	}
 	if err != nil {
 		return err
 	}
@@ -286,7 +368,11 @@ func runServer(o *options) error {
 	// Mail apps serve IMAP/SMTP with the certificates ngx obtains for their
 	// hostnames; keep their copies current (see apps/mailcerts.go).
 	if o.ngxEnv != "" {
-		appSvc.SetACMEDir(ngxACMEDir(engine.Current()))
+		if d := os.Getenv("XDEV_ACME_DIR"); d != "" {
+			appSvc.SetACMEDir(d)
+		} else if e := engine.Current(); e != "" {
+			appSvc.FindACMEWith(e, filepath.Join(cfg.DataDir, "ngx-acme"))
+		}
 		go appSvc.RunMailCertSync(metricsCtx, 6*time.Hour)
 	}
 
@@ -316,6 +402,8 @@ func runServer(o *options) error {
 	// Respawn static command-mode apps that were running before this restart
 	// (their host processes, unlike containers, don't survive an xdev restart).
 	appSvc.ResumeStatic()
+	// From here on, an app that dies or stops answering shows it (apps/health.go).
+	go appSvc.RunStatusWatch(metricsCtx)
 	// Apps created with Adminer get rql in its place (once; in the background,
 	// since a running app pulls the image).
 	go appSvc.UpgradeAdminer()
@@ -398,23 +486,4 @@ func envIntOr(key string, def int) int {
 		}
 	}
 	return def
-}
-
-// ngxACMEDir is the host path of ngx's certificate store: XDEV_ACME_DIR, else
-// the mountpoint of the xdev-ngx-acme volume the installer creates.
-func ngxACMEDir(engine runtime.Engine) string {
-	if d := os.Getenv("XDEV_ACME_DIR"); d != "" {
-		return d
-	}
-	if engine == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := runtime.Exec(ctx, engine, "volume", "inspect", "--format", "{{.Mountpoint}}", "xdev-ngx-acme")
-	if err != nil {
-		log.Printf("mail TLS: ngx certificate volume not found (set XDEV_ACME_DIR): %v", err)
-		return ""
-	}
-	return strings.TrimSpace(out)
 }

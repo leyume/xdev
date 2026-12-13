@@ -75,8 +75,11 @@ type Service struct {
 	// database dump. Set by SetBackupsRoot; "" disables the dump.
 	backups string
 	// acmeDir is ngx's ACME state directory, where mail apps' TLS certificates
-	// are copied from (mailcerts.go). "" disables that.
-	acmeDir string
+	// are copied from (mailcerts.go). acmeFind locates it when it was not given
+	// (and refreshes a mirror of it). Both unset disables mail TLS sync.
+	acmeDir  string
+	acmeFind func() (string, error)
+	acmeErr  string // last lookup failure logged, so it is logged once
 	// clone overrides how a git-backed app is first populated; nil means
 	// gitsrc.Clone. See Service.cloneFn.
 	clone func(context.Context, string, gitsrc.Source) error
@@ -87,6 +90,8 @@ type Service struct {
 	// zero value is the old behaviour exactly: no public host, so every app is
 	// given a hostname and port URLs fall back to loopback.
 	reach Reach
+	// health is what RunStatusWatch last saw of each app (health.go).
+	health healthBook
 }
 
 // New creates an app Service. wpDir is the absolute data/wp directory used by
@@ -222,21 +227,13 @@ type CreateOpts struct {
 
 // UsesDB reports whether an app type carries a MariaDB (and can therefore opt
 // into the shared server). Exported because the settings page shows an app's
-// database, and that question has one answer.
-func UsesDB(appType string) bool { return appType == "wordpress" || appType == "laravel" }
+// database, and that question has one answer: store.Kinds.
+func UsesDB(appType string) bool { return store.KindOf(appType).UsesDB }
 
 // secondaryPrefix returns the default hostname prefix for a type's extra
 // proxied HTTP UI (rql for laravel, the Stalwart admin for mail);
 // "" means the type has none.
-func secondaryPrefix(appType string) string {
-	switch appType {
-	case "laravel":
-		return "rql"
-	case "mail":
-		return "admin"
-	}
-	return ""
-}
+func secondaryPrefix(appType string) string { return store.KindOf(appType).Secondary }
 
 // Create persists a new app, writes its files, and starts it. It returns the
 // saved app even if the initial start fails, with the error, so the UI can show
@@ -324,7 +321,7 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 	// does not have. Stored resolved rather than raw: the settings page and the
 	// compose regeneration both read this column, and a blank that means Swoole
 	// is one more thing for each of them to remember.
-	if opts.Type == "laravel" {
+	if opts.Type == store.TypeLaravel {
 		app.LaravelServer = store.LaravelServerOr(opts.LaravelServer)
 	}
 	// A binary's mode decides whether it is a host process or a container app,
@@ -437,7 +434,7 @@ func (s *Service) Create(projectID int64, opts CreateOpts) (store.App, error) {
 		if err != nil {
 			return store.App{}, err
 		}
-	case opts.Type == "wordpress" && opts.WPMode != "separate":
+	case opts.Type == store.TypeWordPress && opts.WPMode != "separate":
 		// Shared-host WordPress (default): no container or compose of its own —
 		// a docroot under data/wp/sites served by the platform wp-host, with its
 		// database always on the shared xdev-db.
@@ -610,7 +607,7 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	// without a database client on a public hostname — while the mail server's
 	// admin console cannot, since there would then be no way to administer the
 	// server at all.
-	if secondaryPrefix(opts.Type) != "" && !(opts.NoAdminer && opts.Type == "laravel") {
+	if secondaryPrefix(opts.Type) != "" && !(opts.NoAdminer && opts.Type == store.TypeLaravel) {
 		ports = 2
 	}
 	alloc, err := s.appPorts(ports, opts.Port)
@@ -642,7 +639,7 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	underscore := filepath.Join(appDir, "_")
 	content := filepath.Join(appDir, "app")
 	dirs := []string{underscore, content}
-	if opts.Type == "laravel" {
+	if opts.Type == store.TypeLaravel {
 		// Redis (and the dedicated MariaDB, if any) persist under _volumes/
 		// (bizepp format); podman needs the host dirs to pre-exist.
 		dirs = append(dirs, filepath.Join(appDir, "_volumes", "redis"))
@@ -668,7 +665,7 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	// substitution here, where it happens once per app, rather than leaving the
 	// operator to notice the compose file names something they didn't ask for.
 	var appImage, server string
-	if opts.Type == "laravel" {
+	if opts.Type == store.TypeLaravel {
 		server = store.LaravelServerOr(opts.LaravelServer)
 		if server == store.LaravelFPM {
 			// One image, published for both architectures, so none of the
@@ -724,13 +721,13 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	// mail server still holds the standard ports (a migration).
 	// _/tls/ is bind-mounted into the mail server (mailcerts.go); podman
 	// refuses a mount whose source does not exist.
-	if opts.Type == "mail" {
+	if opts.Type == store.TypeMail {
 		if err := os.MkdirAll(filepath.Join(underscore, "tls"), 0o700); err != nil {
 			os.RemoveAll(appDir)
 			return 0, err
 		}
 	}
-	if opts.Type == "mail" && proj.Environment == "prod" {
+	if opts.Type == store.TypeMail && proj.Environment == "prod" {
 		if err := writeMailEnv(underscore); err != nil {
 			os.RemoveAll(appDir)
 			return 0, err
@@ -738,7 +735,7 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	}
 	// The .env the container sees, written outside app/ so a deploy cannot
 	// delete the app key with the checkout.
-	if opts.Type == "laravel" {
+	if opts.Type == store.TypeLaravel {
 		if err := writeLaravelEnv(underscore, app.Name, s.reach.Address(*app), shared, dbName, dbPass); err != nil {
 			os.RemoveAll(appDir)
 			return 0, err
@@ -1005,6 +1002,8 @@ func (s *Service) writeStaticPlaceholder(dir, appName string) {
 // (re)spawn their host process; proxy apps have nothing to run — running just
 // means their route exists (the caller reconciles the proxy afterwards).
 func (s *Service) Start(id int64) error {
+	defer s.health.begin(id, "starting")()
+	s.health.markStarted(id)
 	app, err := s.store.AppByID(id)
 	if err != nil {
 		return err
@@ -1036,7 +1035,7 @@ func (s *Service) Start(id int64) error {
 		}
 	}
 	// A mail server loads its TLS certificates at start: bring _/tls/ current.
-	if app.Type == "mail" {
+	if app.IsMail() {
 		if err := s.ensureMailPublicURL(app); err != nil {
 			s.store.SetAppStatus(app.ID, store.AppError)
 			return err
@@ -1176,6 +1175,7 @@ func (s *Service) ResumeStatic() {
 // shared-WP apps just go stopped (the caller's reconcile drops their route —
 // the shared wp-host keeps serving other sites).
 func (s *Service) Stop(id int64) error {
+	defer s.health.begin(id, "stopping")()
 	app, err := s.store.AppByID(id)
 	if err != nil {
 		return err
@@ -1284,52 +1284,6 @@ func (s *Service) Delete(id int64, backupsRoot string) (err error) {
 		os.RemoveAll(appDir)
 	}
 	return nil
-}
-
-// RefreshStatus reconciles the stored status with reality and returns the
-// up-to-date status string.
-//
-// Nothing calls this today — the project page's ↻ button was the only caller
-// and it was removed. It is kept because it is the one place that notices a
-// container or process that died out of band; wiring it into a page load or a
-// ticker is the obvious way to bring that back.
-func (s *Service) RefreshStatus(id int64) (string, error) {
-	app, err := s.store.AppByID(id)
-	if err != nil {
-		return "", err
-	}
-	if app.IsProxy() || app.IsSharedWP() {
-		return app.Status, nil // no process or container of its own to check
-	}
-	if app.IsHostProc() {
-		// Serve-mode apps have no process; their state is whatever create/start
-		// set. Command-mode apps reflect the live host process.
-		status := app.Status
-		if app.ServeMode == store.ServeCommand {
-			status = store.AppStopped
-			if s.sup.Running(id) {
-				status = store.AppRunning
-			}
-		}
-		if status != app.Status {
-			s.store.SetAppStatus(app.ID, status)
-		}
-		return status, nil
-	}
-	_, engine, workdir, pname, file, err := s.composeCtx(id)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	status := store.AppStopped
-	if runtime.Running(ctx, engine, workdir, pname, file) {
-		status = store.AppRunning
-	}
-	if status != app.Status {
-		s.store.SetAppStatus(app.ID, status)
-	}
-	return status, nil
 }
 
 // composeCtx loads an app and derives everything the runtime needs: the engine,
@@ -1539,7 +1493,7 @@ func takesPort(opts CreateOpts) bool {
 	switch {
 	case opts.Type == store.TypeProxy:
 		return false
-	case opts.Type == "wordpress" && opts.WPMode != "separate":
+	case opts.Type == store.TypeWordPress && opts.WPMode != "separate":
 		return false
 	case opts.Type == store.TypeStatic && opts.ServeMode != store.ServeCommand:
 		return false
@@ -1551,7 +1505,7 @@ func takesPort(opts CreateOpts) bool {
 // static app that serves files is a different thing from one that runs.
 func describeType(opts CreateOpts) string {
 	switch {
-	case opts.Type == "wordpress":
+	case opts.Type == store.TypeWordPress:
 		return "shared-host wordpress"
 	case opts.Type == store.TypeStatic:
 		return "file-served static"
