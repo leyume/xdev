@@ -292,7 +292,7 @@ migration — add a new one.**
 - `0020_app_db_name.sql` — add `apps.db_name`: the shared database an app uses
   when it is another app's ('' = its own). See §9.13.
 - `0021_keep_only_build.sql` — add `apps.keep_only_build`: a git app serving a
-  folder deletes all but that folder, `.git` and `.env` after each build. See §9.9.
+  folder deletes all but that folder, `.git` and `.env*` after each build. See §9.9.
 
 **Tables** (see `0001_init.sql` for exact columns):
 
@@ -732,8 +732,11 @@ directory, builds it there, and serves the build output; **Deploy** is `fetch` +
   already — and answers 404 rather than 403, which tells a scanner less.
 - **Keep only the build output** (`apps.keep_only_build`, `keepbuild.go`) is
   the opt-in exception to "untracked files are kept". After a successful build
-  `pruneToBuild` deletes everything in the checkout but `.git`, `.env` and the
-  `root_dir` chain (`apps/web/dist` keeps only that path). Before any later
+  `pruneToBuild` deletes everything in the checkout but `.git`, dotenv files
+  (`.env`, `.env.*` — at each step of the kept path) and the `root_dir` chain
+  (`apps/web/dist` keeps only that path). Dotenv files must survive: the build
+  reads them (Vite's `VITE_*`), a repository ignores them, and so git cannot
+  restore one — losing `.env.production` builds `undefined` into the bundle. Before any later
   build the sources come back from git — the deploy's own reset, or
   `gitsrc.Restore` when Start / Save & restart rebuilds — so the build command
   must install dependencies, and every build is a cold one. It refuses, deleting
