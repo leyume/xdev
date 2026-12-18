@@ -92,7 +92,7 @@ func Catalog() []TypeInfo {
 		{"compose", "Compose", "Bring your own compose.yml", "Bring your own docker-compose.yml / compose.yml — paste or upload it and xdev runs the stack as-is, routing a domain to each port it publishes.", true},
 		{store.TypeWordPress, "WordPress", "Shared PHP host or its own stack", "WordPress + MariaDB, code in app/.", true},
 		{store.TypeLaravel, "Laravel", "Octane + MariaDB + Redis", "Laravel on Octane/Swoole + MariaDB + Redis (drop your app in app/).", true},
-		{store.TypeMail, "Mail", "Stalwart SMTP/IMAP + webmail", "Full mail server — Stalwart (SMTP/IMAP, admin UI for domains, mailboxes, DKIM) + SnappyMail webmail. Prod needs port 25 open and MX/SPF/DKIM DNS records.", true},
+		{store.TypeMail, "Mail", "RML or Stalwart SMTP/IMAP + webmail", "Full mail server — RML (Stalwart's open-source build, the default) or Stalwart's official image: SMTP/IMAP, admin UI for domains, mailboxes, DKIM, plus SnappyMail webmail. Prod needs port 25 open and MX/SPF/DKIM DNS records.", true},
 	}
 }
 
@@ -112,6 +112,9 @@ func RenderCompose(appType string, d Data) (string, error) {
 	// Resolve the app image unless the caller pinned one. Doing it here keeps
 	// every caller — the apps service, tests, anything later — on the same
 	// architecture-aware choice instead of hardcoding a tag in the template.
+	if d.AppImage == "" && appType == store.TypeMail {
+		d.AppImage = MailImage(store.MailRML)
+	}
 	if d.AppImage == "" && appType == store.TypeLaravel {
 		if d.Server == "fpm" {
 			d.AppImage = ResolveLaravelFPMImage(d.Env)
