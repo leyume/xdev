@@ -149,6 +149,38 @@ func (s *Store) ForwardRoutes() ([]ForwardRoute, error) {
 	return out, rows.Err()
 }
 
+// MailRailPaths are the paths of a mail app's admin console host that belong
+// to Rail: the console's Dashboard reads Rail's metrics history from
+// /rail/metrics on its own host.
+var MailRailPaths = []string{"/rail/*"}
+
+// MailRailRoutes lists, for every mail app with Rail on a hostname of its own,
+// a route sending MailRailPaths on the admin console's hostname to Rail's port.
+// The console is the app's first service domain and Rail's the second, the same
+// rows apps.railRows reads; an app without Rail's row (Rail off) gets none.
+func (s *Store) MailRailRoutes() ([]ForwardRoute, error) {
+	rows, err := s.db.Query(`
+		SELECT c.hostname, r.port
+		FROM apps a
+		JOIN domains c ON c.id = (SELECT id FROM domains WHERE app_id = a.id AND port > 0 ORDER BY id LIMIT 1)
+		JOIN domains r ON r.id = (SELECT id FROM domains WHERE app_id = a.id AND port > 0 ORDER BY id LIMIT 1 OFFSET 1)
+		WHERE a.type = ?
+		ORDER BY c.hostname`, TypeMail)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ForwardRoute
+	for rows.Next() {
+		r := ForwardRoute{Paths: MailRailPaths}
+		if err := rows.Scan(&r.Host, &r.Port); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // SplitPaths reads a forward_paths value: paths separated by commas or spaces.
 func SplitPaths(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })

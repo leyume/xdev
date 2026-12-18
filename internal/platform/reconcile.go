@@ -113,7 +113,13 @@ func (r *Reconciler) Sync() error {
 	if err != nil {
 		return err
 	}
-	for _, f := range forwards {
+	// A mail app's admin console reads its Dashboard data from Rail at
+	// /rail/* on the console's own host: path-scoped as well.
+	rails, err := r.store.MailRailRoutes()
+	if err != nil {
+		return err
+	}
+	for _, f := range append(forwards, rails...) {
 		routes = append(routes, proxy.Route{Host: f.Host, Paths: f.Paths, Upstream: fmt.Sprintf("127.0.0.1:%d", f.Port)})
 	}
 	hostnames := make([]string, 0, len(infos))
