@@ -986,6 +986,10 @@ Limits, all deliberate and tested:
   `recreateBinary` (`up -d --force-recreate`, because the bind mount follows
   the renamed directory only on a recreate) or `startStatic`. An app created
   with no code is not started. A container binary takes no repository.
+- **A restart stops its own process before the port check.** `startStatic`
+  refuses an occupied port, and a running app occupies its own — so the check
+  used to fail every redeploy of a running host binary. Guarded by
+  `TestRedeployRunningBinaryOnItsOwnPort`.
 - **Settings survive uploads**: a container binary's env is `_/.env`
   (`env_file`), outside `app/`; a direct one's `.env` is carried over like a
   shared-DB app's (`carryOverDBEnv`).

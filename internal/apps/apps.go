@@ -1133,6 +1133,9 @@ func (s *Service) startStatic(app store.App) error {
 		// a prior run). Without this, a dev server like Vite — which has no strict
 		// port — silently falls back to the next free port and ends up serving a
 		// different app's domain through Caddy. Fail loudly instead.
+		// Our own running copy is not a squatter: stop it first, or every
+		// restart and redeploy of a running app would refuse its own port.
+		s.sup.Stop(app.ID)
 		if app.Port > 0 && !portFree(app.Port) {
 			s.store.SetAppStatus(app.ID, store.AppError)
 			return &PortInUseError{Port: app.Port}
