@@ -536,3 +536,19 @@ func statusOr(s string) string {
 	}
 	return s
 }
+
+// Mail servers a mail app can run. Chosen once, when the app is created: each
+// stamps its data store with its edition, and neither opens the other's.
+const (
+	MailRML      = "rml"      // RML: Stalwart built from its open-source code only (default)
+	MailStalwart = "stalwart" // Stalwart's official image (open-source plus Enterprise code, unlicensed)
+)
+
+// MailServerOr resolves a form value to a mail server, "" (or anything else)
+// meaning RML.
+func MailServerOr(v string) string {
+	if v == MailStalwart {
+		return MailStalwart
+	}
+	return MailRML
+}

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	stdruntime "runtime"
+
+	"xdev/internal/store"
 )
 
 // goarch is this build's architecture, split out so tests can reason about
@@ -138,4 +140,21 @@ func containsArch(arches []string, goarch string) bool {
 		}
 	}
 	return false
+}
+
+// Mail server images, pinned: Stalwart's data can't always be upgraded in place
+// (0.16 -> 1.x couldn't), so a moving tag could break a live mail server on any
+// pull. Bump deliberately, per release notes.
+const (
+	MailImageRML      = "docker.io/leyume/rml:1.3.0"
+	MailImageStalwart = "docker.io/stalwartlabs/stalwart:v1.3.0"
+)
+
+// MailImage is the image for a mail server choice (store.MailRML/MailStalwart);
+// anything else is RML.
+func MailImage(server string) string {
+	if server == store.MailStalwart {
+		return MailImageStalwart
+	}
+	return MailImageRML
 }

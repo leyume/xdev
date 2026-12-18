@@ -595,6 +595,23 @@
         </label>
       </template>
 
+      <!-- Mail: which server. Fixed once the app exists: each one stamps its
+           data with its edition and neither opens the other's. -->
+      <template x-if="type==='mail'">
+        <div>
+          <label>Mail server
+            <select name="mail_server" x-model="mserver">
+              <option value="rml">RML — Stalwart built from its open-source code only (recommended)</option>
+              <option value="stalwart">Stalwart — the official image (includes Enterprise code, unlicensed)</option>
+            </select>
+          </label>
+          <p class="muted small" style="margin:-2px 0 10px">
+            Same admin console, mail and settings either way. Chosen once: a server's
+            data can't be opened by the other one later.
+          </p>
+        </div>
+      </template>
+
       <!-- Laravel: which PHP server. The numbers are measured on one real app,
            idle, not estimated — the difference is large enough that guessing
            would be worse than saying nothing. -->
@@ -896,7 +913,7 @@ function appOrder(slug, csrf) {
 function addAppForm(baseDomain, maxDomains, csrf) {
   return {
     step: 1,
-    type: '', serve: 'serve', wp: 'shared', godb: '', lserver: 'swoole', domain: '', name: '',
+    type: '', serve: 'serve', wp: 'shared', godb: '', lserver: 'swoole', mserver: 'rml', domain: '', name: '',
     // rql (the database UI) ships with a Laravel app unless it is turned off here. A string,
     // not a boolean: it is a <select> whose value is posted as-is.
     adminer: '1',

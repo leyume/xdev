@@ -480,6 +480,7 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request) {
 		DBURL:            dbURL,
 		WPMode:           r.FormValue("wp_mode"),
 		LaravelServer:    r.FormValue("laravel_server"),
+		MailServer:       r.FormValue("mail_server"),
 		Archive:          archive,
 		Upload:           code,
 		JoinApp:          joinApp,

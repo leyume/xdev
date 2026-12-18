@@ -39,6 +39,19 @@
       # Rail's /admin page: on only while RAIL_ADMIN_PASSWORD is set in _/.env
       # (Env tab); blank keeps it off.
       ADMIN_PASSWORD: ${RAIL_ADMIN_PASSWORD:-}
+      # The mail server's management API on this app's network (plain HTTP,
+      # never published). With the metrics login below, Rail samples the
+      # server's metrics every minute for the admin console's Dashboard (xdev
+      # routes /rail/* on the admin domain here). Set RAIL_METRICS_USER and
+      # RAIL_METRICS_PASSWORD in _/.env to the Prometheus login set in the mail
+      # admin (Telemetry > Metrics > Prometheus); blank keeps the charts off.
+      # RAIL_STALWART_ADMIN_USER/PASSWORD turn on Rail's own admin console
+      # (users, domains, branding) through a server administrator account.
+      STALWART_URL: http://mail:8080
+      STALWART_METRICS_USER: ${RAIL_METRICS_USER:-}
+      STALWART_METRICS_PASSWORD: ${RAIL_METRICS_PASSWORD:-}
+      STALWART_ADMIN_USER: ${RAIL_STALWART_ADMIN_USER:-}
+      STALWART_ADMIN_PASSWORD: ${RAIL_STALWART_ADMIN_PASSWORD:-}
     volumes:
       - ./rail-data:/data
     ports:

@@ -139,6 +139,11 @@ type CreateOpts struct {
 	// every other type.
 	LaravelServer string
 
+	// MailServer picks a mail app's server: store.MailRML (or blank) or
+	// store.MailStalwart. Fixed once created: each stamps its data with its
+	// edition. Ignored by every other type.
+	MailServer string
+
 	// Static-app config (see store.App).
 	ServeMode string // serve | command (default serve)
 	RootDir   string
@@ -665,6 +670,9 @@ func (s *Service) layoutContainer(app *store.App, opts *CreateOpts, proj store.P
 	// substitution here, where it happens once per app, rather than leaving the
 	// operator to notice the compose file names something they didn't ask for.
 	var appImage, server string
+	if opts.Type == store.TypeMail {
+		appImage = templates.MailImage(store.MailServerOr(opts.MailServer))
+	}
 	if opts.Type == store.TypeLaravel {
 		server = store.LaravelServerOr(opts.LaravelServer)
 		if server == store.LaravelFPM {
