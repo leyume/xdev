@@ -118,7 +118,28 @@ func (s *Supervisor) Stop(id int64) error {
 		syscall.Kill(-pgid, syscall.SIGKILL)
 		<-p.done
 	}
+	// The leader is reaped, but the rest of its group may not be: with
+	// `sh -c "./run.sh"` the leader is the shell, and the server it started is
+	// still exiting — holding the app's port — when the shell is gone. Wait for
+	// the whole group, or a restart's port check finds the old server there.
+	if !groupGone(pgid, stopGrace) {
+		syscall.Kill(-pgid, syscall.SIGKILL)
+		groupGone(pgid, time.Second)
+	}
 	return nil
+}
+
+// groupGone polls until no process is left in group pgid, up to wait.
+func groupGone(pgid int, wait time.Duration) bool {
+	for end := time.Now().Add(wait); ; time.Sleep(10 * time.Millisecond) {
+		// Only ESRCH means empty: a group of exiting processes answers EPERM on macOS.
+		if syscall.Kill(-pgid, 0) == syscall.ESRCH {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
 }
 
 // PIDs returns the process-group leader pid of each live supervised app, keyed

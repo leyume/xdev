@@ -28,9 +28,11 @@ func TestHelperHoldPort(t *testing.T) {
 }
 
 // TestRedeployRunningBinaryOnItsOwnPort: an upload to a running host-process
-// binary restarts it. The port check ran before the old process was stopped,
-// so the app's own copy holding the port made every redeploy fail with
-// "port … already in use".
+// binary restarts it. Two bugs made every redeploy fail with "port … already
+// in use": the port check ran before the old process was stopped, and Stop
+// waited only for the group leader — with a start command that keeps a shell
+// in front (`./run.sh`, or `; true` here) that is the shell, while the server
+// behind it is still holding the port.
 func TestRedeployRunningBinaryOnItsOwnPort(t *testing.T) {
 	svc, st, proj := editFixture(t)
 	svc.sup = hostproc.NewSupervisor(t.TempDir())
@@ -38,7 +40,7 @@ func TestRedeployRunningBinaryOnItsOwnPort(t *testing.T) {
 	t.Setenv("XDEV_TEST_BIN", os.Args[0])
 
 	app, err := svc.Create(proj.ID, CreateOpts{Name: "api", Type: store.TypeBinary, Domain: "api.demo.test",
-		StartCmd: `exec "$XDEV_TEST_BIN" -test.run=TestHelperHoldPort`})
+		StartCmd: `"$XDEV_TEST_BIN" -test.run=TestHelperHoldPort; true`})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

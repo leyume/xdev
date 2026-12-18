@@ -988,7 +988,11 @@ Limits, all deliberate and tested:
   with no code is not started. A container binary takes no repository.
 - **A restart stops its own process before the port check.** `startStatic`
   refuses an occupied port, and a running app occupies its own — so the check
-  used to fail every redeploy of a running host binary. Guarded by
+  used to fail every redeploy of a running host binary. And `hostproc.Stop`
+  waits for the whole process group, not just the leader: with `./run.sh` the
+  leader is `sh`, and the server behind it still holds the port for a moment
+  after the shell is reaped. Only `ESRCH` means the group is empty (macOS
+  answers `EPERM` while it is exiting). Guarded by
   `TestRedeployRunningBinaryOnItsOwnPort`.
 - **Settings survive uploads**: a container binary's env is `_/.env`
   (`env_file`), outside `app/`; a direct one's `.env` is carried over like a
